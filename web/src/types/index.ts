@@ -259,6 +259,56 @@ export interface DebtsResponse {
   };
 }
 
+// ============ Savings Goal Types ============
+
+export interface SavingsGoal {
+  id: string;
+  name: string;
+  target_amount: number | null;
+  target_date: string | null;
+  is_archived: boolean;
+  balance: number;
+  movement_count: number;
+  last_movement_date: string | null;
+  created_at: string;
+}
+
+export interface SavingsGoalsResponse {
+  goals: SavingsGoal[];
+}
+
+export interface SavingsGoalMovement {
+  id: string;
+  goal_id: string;
+  date: string;
+  amount: number;
+  description: string | null;
+  created_at: string;
+}
+
+export interface SavingsGoalMovementsResponse {
+  movements: SavingsGoalMovement[];
+}
+
+// ============ Trip Types ============
+
+export type TripStatus = 'wishlist' | 'planned' | 'done';
+
+export interface Trip {
+  id: string;
+  destination: string;
+  target_year: number | null;
+  estimated_cost: number | null;
+  status: TripStatus;
+  notes: string | null;
+  sort_order: number | null;
+  created_at: string;
+}
+
+export interface TripsResponse {
+  trips: Trip[];
+}
+
 // ============ Transaction Types ============
 
 export interface Transaction {

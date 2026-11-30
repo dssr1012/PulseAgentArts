@@ -1,5 +1,13 @@
 import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
-import type { AuthTokens, ApiError, CardCycleResponse, DebtsResponse } from '@/types';
+import type {
+  AuthTokens,
+  ApiError,
+  CardCycleResponse,
+  DebtsResponse,
+  SavingsGoalsResponse,
+  SavingsGoalMovementsResponse,
+  TripsResponse,
+} from '@/types';
 
 // Relative by default so the browser calls same-origin /api/v1 through the
 // nginx reverse proxy (works for every visitor without CORS or localhost issues).
@@ -591,6 +599,83 @@ class ApiClient {
 
   async updateDebt(id: string, data: { installment_interest?: number | null; can_prepay?: boolean | null }) {
     const response = await this.client.patch(`/debts/${id}`, data);
+    return response.data;
+  }
+
+  // ============ Savings Goals API ============
+
+  async getSavingsGoals() {
+    const response = await this.client.get('/savings-goals');
+    return response.data as SavingsGoalsResponse;
+  }
+
+  async createSavingsGoal(data: { name: string; target_amount?: number | null; target_date?: string | null }) {
+    const response = await this.client.post('/savings-goals', data);
+    return response.data;
+  }
+
+  async updateSavingsGoal(
+    id: string,
+    data: { name?: string; target_amount?: number | null; target_date?: string | null; is_archived?: boolean },
+  ) {
+    const response = await this.client.patch(`/savings-goals/${id}`, data);
+    return response.data;
+  }
+
+  async deleteSavingsGoal(id: string) {
+    const response = await this.client.delete(`/savings-goals/${id}`);
+    return response.data;
+  }
+
+  async getSavingsGoalMovements(goalId: string) {
+    const response = await this.client.get(`/savings-goals/${goalId}/movements`);
+    return response.data as SavingsGoalMovementsResponse;
+  }
+
+  async addSavingsGoalMovement(goalId: string, data: { date: string; amount: number; description?: string }) {
+    const response = await this.client.post(`/savings-goals/${goalId}/movements`, data);
+    return response.data;
+  }
+
+  async deleteSavingsGoalMovement(goalId: string, movementId: string) {
+    const response = await this.client.delete(`/savings-goals/${goalId}/movements/${movementId}`);
+    return response.data;
+  }
+
+  // ============ Trips API ============
+
+  async getTrips() {
+    const response = await this.client.get('/trips');
+    return response.data as TripsResponse;
+  }
+
+  async createTrip(data: {
+    destination: string;
+    target_year?: number | null;
+    estimated_cost?: number | null;
+    status?: string;
+    notes?: string | null;
+  }) {
+    const response = await this.client.post('/trips', data);
+    return response.data;
+  }
+
+  async updateTrip(
+    id: string,
+    data: {
+      destination?: string;
+      target_year?: number | null;
+      estimated_cost?: number | null;
+      status?: string;
+      notes?: string | null;
+    },
+  ) {
+    const response = await this.client.patch(`/trips/${id}`, data);
+    return response.data;
+  }
+
+  async deleteTrip(id: string) {
+    const response = await this.client.delete(`/trips/${id}`);
     return response.data;
   }
 
