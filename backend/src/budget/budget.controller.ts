@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Post,
+  Patch,
   Delete,
   Param,
   Body,
@@ -10,7 +11,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { BudgetService } from './budget.service';
-import { CreateBudgetDto } from './dto/budget.dto';
+import { CreateBudgetDto, SetBudgetFundingSourceDto } from './dto/budget.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CircleMembershipGuard } from '../auth/guards/circle-membership.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -55,6 +56,15 @@ export class BudgetController {
     @CurrentUser('circleId') circleId: string,
   ) {
     return this.budgetService.upsertBudget(circleId, dto);
+  }
+
+  @Patch('funding-source')
+  @ApiOperation({ summary: 'Tag all budget rows of a category+year with a funding source (null clears)' })
+  async setFundingSource(
+    @Body() dto: SetBudgetFundingSourceDto,
+    @CurrentUser('circleId') circleId: string,
+  ) {
+    return this.budgetService.setFundingSource(circleId, dto);
   }
 
   @Delete(':id')

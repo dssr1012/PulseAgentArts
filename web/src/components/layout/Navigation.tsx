@@ -21,6 +21,8 @@ import {
   Landmark,
   PiggyBank,
   Plane,
+  Briefcase,
+  Coins,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
@@ -48,6 +50,8 @@ export function Sidebar() {
     { href: '/debts', labelKey: 'nav.debts', icon: <Landmark className="h-5 w-5" /> },
     { href: '/savings', labelKey: 'nav.savings', icon: <PiggyBank className="h-5 w-5" /> },
     { href: '/trips', labelKey: 'nav.trips', icon: <Plane className="h-5 w-5" /> },
+    { href: '/payroll', labelKey: 'nav.payroll', icon: <Briefcase className="h-5 w-5" /> },
+    { href: '/funding', labelKey: 'nav.funding', icon: <Coins className="h-5 w-5" /> },
     { href: '/recurring', labelKey: 'nav.recurring', icon: <RefreshCw className="h-5 w-5" /> },
     { href: '/budgets', labelKey: 'nav.budgets', icon: <Target className="h-5 w-5" /> },
     { href: '/payment-plan', labelKey: 'nav.paymentPlan', icon: <CalendarClock className="h-5 w-5" /> },

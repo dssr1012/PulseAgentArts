@@ -14,6 +14,8 @@ import { CardCycleModule } from './card-cycle/card-cycle.module';
 import { DebtModule } from './debt/debt.module';
 import { SavingsGoalModule } from './savings-goal/savings-goal.module';
 import { TripModule } from './trip/trip.module';
+import { FundingSourceModule } from './funding-source/funding-source.module';
+import { PayrollModule } from './payroll/payroll.module';
 import { StatementModule } from './statement/statement.module';
 import { AnomalyModule } from './anomaly/anomaly.module';
 import { PrivacyModule } from './privacy/privacy.module';
@@ -50,6 +52,8 @@ import { LoggerModule } from './common/logger/logger.module';
     DebtModule,
     SavingsGoalModule,
     TripModule,
+    FundingSourceModule,
+    PayrollModule,
     StatementModule,
     AnomalyModule,
     PrivacyModule,

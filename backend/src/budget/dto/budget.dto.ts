@@ -36,3 +36,20 @@ export class CreateBudgetDto {
   @Max(31)
   dueDay?: number;
 }
+
+export class SetBudgetFundingSourceDto {
+  @ApiProperty({ description: 'Category whose budget rows get the funding source' })
+  @IsString()
+  categoryId: string;
+
+  @ApiProperty({ example: 2026 })
+  @IsInt()
+  @Min(2020)
+  @Max(2100)
+  year: number;
+
+  @ApiPropertyOptional({ description: 'Funding source id (null clears the tag)' })
+  @IsOptional()
+  @IsString()
+  fundingSourceId?: string | null;
+}

@@ -5,7 +5,7 @@ import { useToast } from '@/contexts/ToastContext';
 import { useTranslation } from '@/i18n';
 import { apiClient } from '@/lib/api';
 import { formatCurrency, cn } from '@/lib/utils';
-import type { Budget, BudgetReport, Category } from '@/types';
+import type { Budget, BudgetReport, Category, FundingSource } from '@/types';
 import { Loader2, Target } from 'lucide-react';
 
 const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
@@ -18,6 +18,7 @@ export default function BudgetsPage() {
   const [mode, setMode] = useState<'plan' | 'report'>('plan');
   const [categories, setCategories] = useState<Category[]>([]);
   const [budgets, setBudgets] = useState<Budget[]>([]);
+  const [sources, setSources] = useState<FundingSource[]>([]);
   const [report, setReport] = useState<BudgetReport | null>(null);
   const [currency, setCurrency] = useState('ARS');
   const [isLoading, setIsLoading] = useState(true);
@@ -49,12 +50,14 @@ export default function BudgetsPage() {
     let cancelled = false;
     const loadBase = async () => {
       try {
-        const [catData, circles] = await Promise.all([
+        const [catData, circles, sourceData] = await Promise.all([
           apiClient.getCategories(),
           apiClient.getUserCircles(),
+          apiClient.getFundingSources(new Date().getFullYear()),
         ]);
         if (cancelled) return;
         setCategories(catData);
+        setSources(sourceData.sources.filter((s) => !s.is_archived));
         const activeId = apiClient.getActiveCircleId();
         const active = circles.find((c) => c.id === activeId) ?? circles[0];
         if (active?.base_currency) setCurrency(active.base_currency);
@@ -139,6 +142,31 @@ export default function BudgetsPage() {
 
   const planTotalForCategory = (categoryId: string) =>
     budgets.filter((b) => b.category_id === categoryId).reduce((s, b) => s + b.planned_amount, 0);
+
+  const sourceForCategory = (categoryId: string) =>
+    budgets.find((b) => b.category_id === categoryId && b.funding_source_id)?.funding_source_id ??
+    '';
+
+  const setSource = async (categoryId: string, sourceId: string) => {
+    if (sourceId === sourceForCategory(categoryId)) return;
+    setIsSaving(true);
+    try {
+      await apiClient.setBudgetFundingSource({
+        category_id: categoryId,
+        year,
+        funding_source_id: sourceId || null,
+      });
+      setBudgets((prev) =>
+        prev.map((b) =>
+          b.category_id === categoryId ? { ...b, funding_source_id: sourceId || null } : b
+        )
+      );
+    } catch {
+      addToast('error', t('budgets.saveFailed'));
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   const planTotalForMonth = (month: number) =>
     budgets.filter((b) => b.month === month).reduce((s, b) => s + b.planned_amount, 0);
@@ -236,7 +264,21 @@ export default function BudgetsPage() {
               {categories.map((cat) => (
                 <tr key={cat.id} className="border-b border-gray-100">
                   <td className="px-3 py-1.5 font-medium text-gray-900 sticky left-0 bg-white whitespace-nowrap">
-                    {cat.name}
+                    <span className="block">{cat.name}</span>
+                    <select
+                      value={sourceForCategory(cat.id)}
+                      disabled={isSaving || sources.length === 0}
+                      onChange={(e) => setSource(cat.id, e.target.value)}
+                      className="mt-0.5 text-[11px] text-gray-400 rounded-md border border-transparent hover:border-gray-200 focus:border-pulse-blue-500 focus:outline-none px-1 py-0.5 transition-colors"
+                      aria-label={t('budgets.fundingSource')}
+                    >
+                      <option value="">{t('budgets.noSource')}</option>
+                      {sources.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
                   </td>
                   {MONTHS.map((m) => {
                     const key = `${cat.id}-${m}`;
@@ -320,6 +362,11 @@ export default function BudgetsPage() {
                   <tr key={cat.category_id} className="border-b border-gray-100">
                     <td className="px-3 py-2 font-medium text-gray-900 sticky left-0 bg-white whitespace-nowrap">
                       {cat.name}
+                      {cat.funding_source_name && (
+                        <span className="ml-2 px-1.5 py-0.5 rounded-full bg-pulse-blue-100 text-pulse-blue-700 text-[10px] font-medium align-middle">
+                          {cat.funding_source_name}
+                        </span>
+                      )}
                     </td>
                     {cat.months.map((mm) => (
                       <td key={mm.month} className="px-2 py-2 text-center">

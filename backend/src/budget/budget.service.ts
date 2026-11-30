@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
-import { CreateBudgetDto } from './dto/budget.dto';
+import { CreateBudgetDto, SetBudgetFundingSourceDto } from './dto/budget.dto';
 
 @Injectable()
 export class BudgetService {
@@ -68,11 +68,42 @@ export class BudgetService {
     return { success: true };
   }
 
+  async setFundingSource(circleId: string, dto: SetBudgetFundingSourceDto) {
+    const category = await this.prisma.category.findUnique({
+      where: { id: dto.categoryId },
+    });
+    if (!category || category.groupId !== circleId) {
+      throw new NotFoundException({
+        errorCode: 'CATEGORY_NOT_FOUND',
+        message: 'Category not found',
+      });
+    }
+
+    if (dto.fundingSourceId != null) {
+      const source = await this.prisma.fundingSource.findUnique({
+        where: { id: dto.fundingSourceId },
+      });
+      if (!source || source.groupId !== circleId) {
+        throw new NotFoundException({
+          errorCode: 'FUNDING_SOURCE_NOT_FOUND',
+          message: 'Funding source not found',
+        });
+      }
+    }
+
+    const result = await this.prisma.budget.updateMany({
+      where: { groupId: circleId, categoryId: dto.categoryId, year: dto.year },
+      data: { fundingSourceId: dto.fundingSourceId ?? null },
+    });
+
+    return { success: true, updated: result.count };
+  }
+
   async getReport(circleId: string, year: number) {
     const start = new Date(Date.UTC(year, 0, 1));
     const end = new Date(Date.UTC(year + 1, 0, 1));
 
-    const [categories, budgets, expenseRows, incomeRows] = await Promise.all([
+    const [categories, budgets, expenseRows, incomeRows, fundingSources] = await Promise.all([
       this.prisma.category.findMany({
         where: { groupId: circleId },
         orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
@@ -94,10 +125,14 @@ export class BudgetService {
           AND transaction_date >= ${start} AND transaction_date < ${end}
         GROUP BY 1
       `,
+      this.prisma.fundingSource.findMany({ where: { groupId: circleId } }),
     ]);
 
     const budgetMap = new Map(
       budgets.map((b) => [`${b.categoryId}-${b.month}`, b]),
+    );
+    const sourceNameMap = new Map(
+      fundingSources.map((s) => [s.id, s.name]),
     );
     const realMap = new Map(
       expenseRows.map((r) => [`${r.category_id}-${r.month}`, Number(r.total)]),
@@ -129,10 +164,22 @@ export class BudgetService {
         });
         const annualPlanned = months.reduce((s, m) => s + m.planned, 0);
         const annualReal = months.reduce((s, m) => s + m.real, 0);
+        let fundingSourceId: string | null = null;
+        for (let m = 12; m >= 1; m--) {
+          const b = budgetMap.get(`${cat.id}-${m}`);
+          if (b?.fundingSourceId) {
+            fundingSourceId = b.fundingSourceId;
+            break;
+          }
+        }
         return {
           categoryId: cat.id,
           name: cat.name,
           icon: cat.icon,
+          fundingSourceId,
+          fundingSourceName: fundingSourceId
+            ? sourceNameMap.get(fundingSourceId) ?? null
+            : null,
           months,
           annualPlanned,
           annualReal,

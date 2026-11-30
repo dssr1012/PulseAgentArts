@@ -7,6 +7,11 @@ import type {
   SavingsGoalsResponse,
   SavingsGoalMovementsResponse,
   TripsResponse,
+  FundingSourcesResponse,
+  DomesticEmployeesResponse,
+  DomesticWorkLogsResponse,
+  DomesticPaymentsResponse,
+  PayrollReport,
 } from '@/types';
 
 // Relative by default so the browser calls same-origin /api/v1 through the
@@ -562,6 +567,15 @@ class ApiClient {
     return response.data;
   }
 
+  async setBudgetFundingSource(data: {
+    category_id: string;
+    year: number;
+    funding_source_id?: string | null;
+  }) {
+    const response = await this.client.patch('/budgets/funding-source', data);
+    return response.data;
+  }
+
   async getBudgetReport(year: number) {
     const response = await this.client.get('/budgets/report', { params: { year } });
     return response.data;
@@ -677,6 +691,127 @@ class ApiClient {
   async deleteTrip(id: string) {
     const response = await this.client.delete(`/trips/${id}`);
     return response.data;
+  }
+
+  // ============ Funding Sources API ============
+
+  async getFundingSources(year: number) {
+    const response = await this.client.get('/funding-sources', { params: { year } });
+    return response.data as FundingSourcesResponse;
+  }
+
+  async createFundingSource(data: { name: string; kind?: string }) {
+    const response = await this.client.post('/funding-sources', data);
+    return response.data;
+  }
+
+  async updateFundingSource(
+    id: string,
+    data: { name?: string; kind?: string; is_archived?: boolean },
+  ) {
+    const response = await this.client.patch(`/funding-sources/${id}`, data);
+    return response.data;
+  }
+
+  async deleteFundingSource(id: string) {
+    const response = await this.client.delete(`/funding-sources/${id}`);
+    return response.data;
+  }
+
+  // ============ Payroll API ============
+
+  async getPayrollEmployees() {
+    const response = await this.client.get('/payroll/employees');
+    return response.data as DomesticEmployeesResponse;
+  }
+
+  async createPayrollEmployee(data: { name: string; hourly_rate: number; notes?: string | null }) {
+    const response = await this.client.post('/payroll/employees', data);
+    return response.data;
+  }
+
+  async updatePayrollEmployee(
+    id: string,
+    data: { name?: string; hourly_rate?: number; is_active?: boolean; notes?: string | null },
+  ) {
+    const response = await this.client.patch(`/payroll/employees/${id}`, data);
+    return response.data;
+  }
+
+  async deletePayrollEmployee(id: string) {
+    const response = await this.client.delete(`/payroll/employees/${id}`);
+    return response.data;
+  }
+
+  async getPayrollWorkLogs(year: number, employeeId?: string) {
+    const response = await this.client.get('/payroll/work-logs', {
+      params: { year, ...(employeeId ? { employeeId } : {}) },
+    });
+    return response.data as DomesticWorkLogsResponse;
+  }
+
+  async upsertPayrollWorkLog(data: {
+    employee_id: string;
+    date: string;
+    hours: number;
+    note?: string | null;
+  }) {
+    const response = await this.client.post('/payroll/work-logs', data);
+    return response.data;
+  }
+
+  async updatePayrollWorkLog(
+    id: string,
+    data: { date?: string; hours?: number; note?: string | null },
+  ) {
+    const response = await this.client.patch(`/payroll/work-logs/${id}`, data);
+    return response.data;
+  }
+
+  async deletePayrollWorkLog(id: string) {
+    const response = await this.client.delete(`/payroll/work-logs/${id}`);
+    return response.data;
+  }
+
+  async getPayrollPayments(year: number, employeeId?: string) {
+    const response = await this.client.get('/payroll/payments', {
+      params: { year, ...(employeeId ? { employeeId } : {}) },
+    });
+    return response.data as DomesticPaymentsResponse;
+  }
+
+  async createPayrollPayment(data: {
+    employee_id: string;
+    date: string;
+    amount: number;
+    funding_source_id?: string | null;
+    note?: string | null;
+  }) {
+    const response = await this.client.post('/payroll/payments', data);
+    return response.data;
+  }
+
+  async updatePayrollPayment(
+    id: string,
+    data: {
+      date?: string;
+      amount?: number;
+      funding_source_id?: string | null;
+      note?: string | null;
+    },
+  ) {
+    const response = await this.client.patch(`/payroll/payments/${id}`, data);
+    return response.data;
+  }
+
+  async deletePayrollPayment(id: string) {
+    const response = await this.client.delete(`/payroll/payments/${id}`);
+    return response.data;
+  }
+
+  async getPayrollReport(year: number) {
+    const response = await this.client.get('/payroll/report', { params: { year } });
+    return response.data as PayrollReport;
   }
 
   // ============ Statement API ============

@@ -147,6 +147,7 @@ export interface Budget {
   planned_amount: number;
   estimated_amount: number | null;
   due_day: number | null;
+  funding_source_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -164,6 +165,8 @@ export interface BudgetCategoryReport {
   category_id: string;
   name: string;
   icon: string | null;
+  funding_source_id: string | null;
+  funding_source_name: string | null;
   months: BudgetMonthReport[];
   annual_planned: number;
   annual_real: number;
@@ -307,6 +310,98 @@ export interface Trip {
 
 export interface TripsResponse {
   trips: Trip[];
+}
+
+// ============ Funding Source Types ============
+
+export type FundingSourceKind = 'person' | 'account' | 'other';
+
+export interface FundingSource {
+  id: string;
+  name: string;
+  kind: FundingSourceKind;
+  is_archived: boolean;
+  planned_income: number;
+  budget_count: number;
+  payroll_paid: number;
+  payment_count: number;
+  created_at: string;
+}
+
+export interface FundingSourcesResponse {
+  year: number;
+  sources: FundingSource[];
+}
+
+// ============ Domestic Payroll Types ============
+
+export interface DomesticEmployee {
+  id: string;
+  name: string;
+  hourly_rate: number;
+  is_active: boolean;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface DomesticEmployeesResponse {
+  employees: DomesticEmployee[];
+}
+
+export interface DomesticWorkLog {
+  id: string;
+  employee_id: string;
+  date: string;
+  hours: number;
+  note: string | null;
+  created_at: string;
+}
+
+export interface DomesticWorkLogsResponse {
+  workLogs: DomesticWorkLog[];
+}
+
+export interface DomesticPayment {
+  id: string;
+  employee_id: string;
+  date: string;
+  amount: number;
+  funding_source_id: string | null;
+  funding_source_name: string | null;
+  note: string | null;
+  created_at: string;
+}
+
+export interface DomesticPaymentsResponse {
+  payments: DomesticPayment[];
+}
+
+export interface PayrollMonthReport {
+  month: number;
+  hours: number;
+  gross: number;
+  seniority: number;
+  paid: number;
+}
+
+export interface PayrollEmployeeReport {
+  id: string;
+  name: string;
+  hourly_rate: number;
+  is_active: boolean;
+  months: PayrollMonthReport[];
+  totals: {
+    hours: number;
+    gross: number;
+    seniority: number;
+    paid: number;
+    balance: number;
+  };
+}
+
+export interface PayrollReport {
+  year: number;
+  employees: PayrollEmployeeReport[];
 }
 
 // ============ Transaction Types ============
