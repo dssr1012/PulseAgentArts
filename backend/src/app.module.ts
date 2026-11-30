@@ -10,6 +10,8 @@ import { CategoryModule } from './category/category.module';
 import { BudgetModule } from './budget/budget.module';
 import { CardModule } from './card/card.module';
 import { CardPaymentModule } from './card-payment/card-payment.module';
+import { CardCycleModule } from './card-cycle/card-cycle.module';
+import { DebtModule } from './debt/debt.module';
 import { StatementModule } from './statement/statement.module';
 import { AnomalyModule } from './anomaly/anomaly.module';
 import { PrivacyModule } from './privacy/privacy.module';
@@ -42,6 +44,8 @@ import { LoggerModule } from './common/logger/logger.module';
     BudgetModule,
     CardModule,
     CardPaymentModule,
+    CardCycleModule,
+    DebtModule,
     StatementModule,
     AnomalyModule,
     PrivacyModule,

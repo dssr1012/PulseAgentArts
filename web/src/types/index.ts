@@ -189,6 +189,76 @@ export interface BudgetReport {
   };
 }
 
+// ============ Card Cycle Types ============
+
+export interface CardCycleMonth {
+  month: number;
+  consumption: number;
+  interest: number | null;
+  min_payment: number | null;
+  statement_close_date: string | null;
+  statement_due_date: string | null;
+  planned_payment: number | null;
+  real_payment: number;
+  balance: number;
+}
+
+export interface CardCycleCardEntry {
+  card: {
+    id: string;
+    bank_name: string;
+    card_type: string;
+    last_four_digits: string;
+    tag: string | null;
+    credit_limit: number | null;
+    financing_rate: number | null;
+    closing_day: number | null;
+    due_day: number | null;
+  };
+  opening_balance: number;
+  months: CardCycleMonth[];
+  totals: {
+    consumption: number;
+    interest: number;
+    planned_payment: number;
+    real_payment: number;
+    end_balance: number;
+  };
+}
+
+export interface CardCycleResponse {
+  year: number;
+  cards: CardCycleCardEntry[];
+}
+
+// ============ Debt Types ============
+
+export interface Debt {
+  id: string;
+  title: string | null;
+  installment_amount: number;
+  installment_interest: number | null;
+  total_installments: number;
+  current_installment: number;
+  remaining: number;
+  remaining_debt: number;
+  remaining_interest: number | null;
+  can_prepay: boolean | null;
+  is_active: boolean;
+  next_execution_date: string | null;
+  card: { id: string; bank_name: string; last_four_digits: string } | null;
+}
+
+export interface DebtsResponse {
+  debts: Debt[];
+  totals: {
+    active_count: number;
+    monthly_commitment: number;
+    remaining_debt: number;
+    remaining_interest: number;
+  };
+}
+
 // ============ Transaction Types ============
 
 export interface Transaction {

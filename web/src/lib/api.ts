@@ -1,5 +1,5 @@
 import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
-import type { AuthTokens, ApiError } from '@/types';
+import type { AuthTokens, ApiError, CardCycleResponse, DebtsResponse } from '@/types';
 
 // Relative by default so the browser calls same-origin /api/v1 through the
 // nginx reverse proxy (works for every visitor without CORS or localhost issues).
@@ -556,6 +556,41 @@ class ApiClient {
 
   async getBudgetReport(year: number) {
     const response = await this.client.get('/budgets/report', { params: { year } });
+    return response.data;
+  }
+
+  // ============ Card Cycle API ============
+
+  async getCardCycle(year: number) {
+    const response = await this.client.get('/card-cycle', { params: { year } });
+    return response.data as CardCycleResponse;
+  }
+
+  async upsertCardCyclePlan(data: {
+    card_id: string;
+    year: number;
+    month: number;
+    planned_payment?: number | null;
+    interest?: number | null;
+  }) {
+    const response = await this.client.post('/card-cycle', data);
+    return response.data;
+  }
+
+  async deleteCardCyclePlan(id: string) {
+    const response = await this.client.delete(`/card-cycle/${id}`);
+    return response.data;
+  }
+
+  // ============ Debts API ============
+
+  async getDebts() {
+    const response = await this.client.get('/debts');
+    return response.data as DebtsResponse;
+  }
+
+  async updateDebt(id: string, data: { installment_interest?: number | null; can_prepay?: boolean | null }) {
+    const response = await this.client.patch(`/debts/${id}`, data);
     return response.data;
   }
 
