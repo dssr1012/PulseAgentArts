@@ -136,6 +136,59 @@ export interface CreateCategoryRequest {
   icon?: string;
 }
 
+// ============ Budget Types ============
+
+export interface Budget {
+  id: string;
+  group_id: string;
+  category_id: string;
+  year: number;
+  month: number;
+  planned_amount: number;
+  estimated_amount: number | null;
+  due_day: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BudgetMonthReport {
+  month: number;
+  planned: number;
+  estimated: number | null;
+  due_day: number | null;
+  real: number;
+  variance: number;
+}
+
+export interface BudgetCategoryReport {
+  category_id: string;
+  name: string;
+  icon: string | null;
+  months: BudgetMonthReport[];
+  annual_planned: number;
+  annual_real: number;
+  annual_variance: number;
+}
+
+export interface BudgetTotalsMonth {
+  month: number;
+  planned: number;
+  real: number;
+  income: number;
+  cumulative_variance: number;
+}
+
+export interface BudgetReport {
+  year: number;
+  categories: BudgetCategoryReport[];
+  totals: {
+    months: BudgetTotalsMonth[];
+    annual_planned: number;
+    annual_real: number;
+    annual_income: number;
+  };
+}
+
 // ============ Transaction Types ============
 
 export interface Transaction {

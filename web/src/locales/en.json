@@ -49,6 +49,7 @@
     "incomes": "Incomes",
     "cards": "Cards",
     "recurring": "Recurring",
+    "budgets": "Budget",
     "familyCircle": "Family Circle",
     "categories": "Categories",
     "anomalies": "Anomalies",
@@ -346,6 +347,25 @@
     "currencyUpdated": "Base currency updated.",
     "currencyUpdateFailed": "Failed to update currency.",
     "removeMember": "Remove"
+  },
+  "budgets": {
+    "title": "Budget",
+    "subtitle": "Monthly plan per category and plan vs actual report",
+    "plan": "Plan",
+    "report": "Report",
+    "year": "Year",
+    "category": "Category",
+    "annualTotal": "Annual total",
+    "planned": "Planned",
+    "real": "Actual",
+    "variance": "Variance",
+    "income": "Income",
+    "cumulative": "Cumulative variance",
+    "monthTotal": "Month total",
+    "loadFailed": "Failed to load budget",
+    "saveFailed": "Failed to save budget",
+    "noCategories": "No categories yet. Create categories first to plan.",
+    "noData": "No budget or expenses recorded for this year."
   },
   "recurring": {
     "title": "Recurring Transactions",

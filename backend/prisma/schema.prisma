@@ -198,6 +198,7 @@ model FamilyGroup {
   paymentPlans PaymentPlan[]
   projectionSnapshots ProjectionSnapshot[]
   cardPayments     CardPayment[]
+  budgets          Budget[]
 
   @@index([adminUserId])
   @@map("family_groups")
@@ -289,10 +290,35 @@ model Category {
   group     FamilyGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
   transactions Transaction[]
   recurringTransactions RecurringTransaction[]
+  budgets   Budget[]
 
   @@unique([groupId, name])
   @@index([groupId])
   @@map("categories")
+}
+
+// ============================================================
+// BUDGETS (monthly plan per category — plan vs real)
+// ============================================================
+
+model Budget {
+  id              String    @id @default(uuid())
+  groupId         String    @map("group_id")
+  categoryId      String    @map("category_id")
+  year            Int
+  month           Int // 1-12
+  plannedAmount   Decimal   @map("planned_amount") @db.Decimal(12, 2)
+  estimatedAmount Decimal?  @map("estimated_amount") @db.Decimal(12, 2)
+  dueDay          Int?      @map("due_day") // day of month the obligation is due (1-31)
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  group    FamilyGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  category Category    @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([categoryId, year, month])
+  @@index([groupId, year, month])
+  @@map("budgets")
 }
 
 // ============================================================

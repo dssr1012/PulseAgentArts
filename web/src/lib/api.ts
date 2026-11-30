@@ -531,6 +531,34 @@ class ApiClient {
     return response.data;
   }
 
+  // ============ Budget API ============
+  async getBudgets(year: number) {
+    const response = await this.client.get('/budgets', { params: { year } });
+    return response.data ?? [];
+  }
+
+  async upsertBudget(data: {
+    category_id: string;
+    year: number;
+    month: number;
+    planned_amount: number;
+    estimated_amount?: number;
+    due_day?: number;
+  }) {
+    const response = await this.client.post('/budgets', data);
+    return response.data;
+  }
+
+  async deleteBudget(id: string) {
+    const response = await this.client.delete(`/budgets/${id}`);
+    return response.data;
+  }
+
+  async getBudgetReport(year: number) {
+    const response = await this.client.get('/budgets/report', { params: { year } });
+    return response.data;
+  }
+
   // ============ Statement API ============
 
   async uploadStatement(cardId: string, file: File, password?: string) {

@@ -49,6 +49,7 @@
     "incomes": "Ingresos",
     "cards": "Tarjetas",
     "recurring": "Recurrentes",
+    "budgets": "Presupuesto",
     "familyCircle": "Círculo Familiar",
     "categories": "Categorías",
     "anomalies": "Anomalías",
@@ -346,6 +347,25 @@
     "currencyUpdated": "Moneda base actualizada.",
     "currencyUpdateFailed": "Error al actualizar moneda.",
     "removeMember": "Eliminar"
+  },
+  "budgets": {
+    "title": "Presupuesto",
+    "subtitle": "Plan mensual por categoría e informe plan vs real",
+    "plan": "Plan",
+    "report": "Informe",
+    "year": "Año",
+    "category": "Categoría",
+    "annualTotal": "Total anual",
+    "planned": "Planificado",
+    "real": "Real",
+    "variance": "Desvío",
+    "income": "Ingresos",
+    "cumulative": "Desvío acumulado",
+    "monthTotal": "Total mes",
+    "loadFailed": "Error al cargar el presupuesto",
+    "saveFailed": "Error al guardar el presupuesto",
+    "noCategories": "No hay categorías. Creá categorías primero para planificar.",
+    "noData": "Sin presupuesto ni gastos registrados en este año."
   },
   "recurring": {
     "title": "Transacciones Recurrentes",

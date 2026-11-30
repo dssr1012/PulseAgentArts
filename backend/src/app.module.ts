@@ -7,6 +7,7 @@ import { AuthModule } from './auth/auth.module';
 import { CircleModule } from './circle/circle.module';
 import { TransactionModule } from './transaction/transaction.module';
 import { CategoryModule } from './category/category.module';
+import { BudgetModule } from './budget/budget.module';
 import { CardModule } from './card/card.module';
 import { CardPaymentModule } from './card-payment/card-payment.module';
 import { StatementModule } from './statement/statement.module';
@@ -38,6 +39,7 @@ import { LoggerModule } from './common/logger/logger.module';
     CircleModule,
     TransactionModule,
     CategoryModule,
+    BudgetModule,
     CardModule,
     CardPaymentModule,
     StatementModule,
