@@ -28,6 +28,7 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(WhatsappService.name);
   private readonly sessions = new Map<string, WhatsappSession>();
   private readonly authDir: string;
+  private readonly enabled: boolean;
 
   constructor(
     private prisma: PrismaService,
@@ -42,12 +43,17 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
     private comprobanteService: ComprobanteService,
   ) {
     this.authDir = this.config.get<string>('WHATSAPP_AUTH_DIR', './whatsapp-auth');
+    this.enabled = this.config.get<string>('WHATSAPP_ENABLED', 'true') !== 'false';
     if (!fs.existsSync(this.authDir)) {
       fs.mkdirSync(this.authDir, { recursive: true });
     }
   }
 
   async onModuleInit(): Promise<void> {
+    if (!this.enabled) {
+      this.logger.log('WhatsApp disabled via WHATSAPP_ENABLED env');
+      return;
+    }
     try {
       const entries = fs.readdirSync(this.authDir, { withFileTypes: true });
       const userDirs = entries.filter(e => e.isDirectory() && fs.existsSync(path.join(this.authDir, e.name, 'creds.json')));
@@ -64,6 +70,9 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
   }
 
   async connect(userId: string): Promise<{ qrCode: string | null; status: string }> {
+    if (!this.enabled) {
+      return { qrCode: null, status: 'disabled' };
+    }
     const existing = this.sessions.get(userId);
     if (existing && existing.status === 'connected') {
       return { qrCode: null, status: 'connected' };
