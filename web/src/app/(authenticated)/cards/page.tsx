@@ -61,6 +61,10 @@ export default function CardsPage() {
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingCard, setEditingCard] = useState<CreditCard | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
+  const [editCreditLimit, setEditCreditLimit] = useState('');
+  const [editFinancingRate, setEditFinancingRate] = useState('');
+  const [editClosingDay, setEditClosingDay] = useState('');
+  const [editDueDay, setEditDueDay] = useState('');
 
   // Delete card state
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -143,6 +147,10 @@ export default function CardsPage() {
     setCardMode(card.card_mode);
     setLastFourDigits(card.last_four_digits);
     setTag(card.tag || '');
+    setEditCreditLimit(card.credit_limit != null ? String(card.credit_limit) : '');
+    setEditFinancingRate(card.financing_rate != null ? String(card.financing_rate) : '');
+    setEditClosingDay(card.closing_day != null ? String(card.closing_day) : '');
+    setEditDueDay(card.due_day != null ? String(card.due_day) : '');
     setShowEditModal(true);
   };
 
@@ -161,6 +169,14 @@ export default function CardsPage() {
         card_mode: cardMode,
         last_4_digits: lastFourDigits,
         tag: tag || undefined,
+        ...(cardMode === 'credit'
+          ? {
+              credit_limit: editCreditLimit === '' ? null : Number(editCreditLimit),
+              financing_rate: editFinancingRate === '' ? null : Number(editFinancingRate),
+              closing_day: editClosingDay === '' ? null : Number(editClosingDay),
+              due_day: editDueDay === '' ? null : Number(editDueDay),
+            }
+          : {}),
       });
       addToast('success', t('cards.updated'));
       setShowEditModal(false);
@@ -311,6 +327,14 @@ export default function CardsPage() {
                     <span>{t('cardPayments.totalExpenses')}: {formatCurrency(cardBalances[card.id].total_expenses, 'ARS')}</span>
                     <span>{t('cardPayments.totalPayments')}: {formatCurrency(cardBalances[card.id].total_payments, 'ARS')}</span>
                   </div>
+                </div>
+              )}
+              {card.card_mode === 'credit' && (card.credit_limit != null || card.financing_rate != null || card.closing_day != null || card.due_day != null) && (
+                <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+                  {card.credit_limit != null && <span>{t('cards.creditLimit')}: {formatCurrency(card.credit_limit, 'ARS')}</span>}
+                  {card.financing_rate != null && <span>{t('cards.financingRate')}: {card.financing_rate}%</span>}
+                  {card.closing_day != null && <span>{t('cards.closingDay')}: {card.closing_day}</span>}
+                  {card.due_day != null && <span>{t('cards.dueDay')}: {card.due_day}</span>}
                 </div>
               )}
               <div className="mt-4 pt-4 border-t border-gray-100 space-y-2">
@@ -495,6 +519,61 @@ export default function CardsPage() {
               maxLength={50}
             />
           </div>
+          {cardMode === 'credit' && (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="editCreditLimit" className="label-field">{t('cards.creditLimit')}</label>
+                <input
+                  id="editCreditLimit"
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={editCreditLimit}
+                  onChange={(e) => setEditCreditLimit(e.target.value)}
+                  className="input-field"
+                />
+              </div>
+              <div>
+                <label htmlFor="editFinancingRate" className="label-field">{t('cards.financingRate')}</label>
+                <input
+                  id="editFinancingRate"
+                  type="number"
+                  min={0}
+                  max={1000}
+                  step="0.01"
+                  value={editFinancingRate}
+                  onChange={(e) => setEditFinancingRate(e.target.value)}
+                  className="input-field"
+                />
+              </div>
+              <div>
+                <label htmlFor="editClosingDay" className="label-field">{t('cards.closingDay')}</label>
+                <input
+                  id="editClosingDay"
+                  type="number"
+                  min={1}
+                  max={31}
+                  step={1}
+                  value={editClosingDay}
+                  onChange={(e) => setEditClosingDay(e.target.value)}
+                  className="input-field"
+                />
+              </div>
+              <div>
+                <label htmlFor="editDueDay" className="label-field">{t('cards.dueDay')}</label>
+                <input
+                  id="editDueDay"
+                  type="number"
+                  min={1}
+                  max={31}
+                  step={1}
+                  value={editDueDay}
+                  onChange={(e) => setEditDueDay(e.target.value)}
+                  className="input-field"
+                />
+              </div>
+            </div>
+          )}
           <div className="flex items-center justify-end gap-3 pt-4">
             <button type="button" onClick={() => { setShowEditModal(false); setEditingCard(null); }} className="btn-secondary">{t('common.cancel')}</button>
             <button type="submit" disabled={isUpdating} className="btn-primary">

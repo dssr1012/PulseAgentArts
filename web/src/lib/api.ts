@@ -465,7 +465,7 @@ class ApiClient {
     return response.data;
   }
 
-  async updateCard(cardId: string, data: { bank_name?: string; card_type?: string; card_mode?: string; last_4_digits?: string; tag?: string }) {
+  async updateCard(cardId: string, data: { bank_name?: string; card_type?: string; card_mode?: string; last_4_digits?: string; tag?: string; credit_limit?: number | null; financing_rate?: number | null; closing_day?: number | null; due_day?: number | null }) {
     const response = await this.client.patch(`/cards/${cardId}`, data);
     return response.data;
   }

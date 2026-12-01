@@ -1,4 +1,4 @@
-import { IsString, IsIn, Matches, MaxLength, IsOptional } from 'class-validator';
+import { IsString, IsIn, Matches, MaxLength, IsOptional, IsNumber, IsInt, Min, Max } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreateCardDto {
@@ -25,6 +25,34 @@ export class CreateCardDto {
   @IsString()
   @MaxLength(50)
   tag?: string;
+
+  @ApiPropertyOptional({ example: 500000 })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(99999999)
+  creditLimit?: number | null;
+
+  @ApiPropertyOptional({ example: 83.63 })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(1000)
+  financingRate?: number | null;
+
+  @ApiPropertyOptional({ example: 22 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(31)
+  closingDay?: number | null;
+
+  @ApiPropertyOptional({ example: 2 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(31)
+  dueDay?: number | null;
 }
 
 export class UpdateCardDto {
@@ -55,6 +83,34 @@ export class UpdateCardDto {
   @IsString()
   @MaxLength(50)
   tag?: string;
+
+  @ApiPropertyOptional({ example: 500000 })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(99999999)
+  creditLimit?: number | null;
+
+  @ApiPropertyOptional({ example: 83.63 })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(1000)
+  financingRate?: number | null;
+
+  @ApiPropertyOptional({ example: 22 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(31)
+  closingDay?: number | null;
+
+  @ApiPropertyOptional({ example: 2 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(31)
+  dueDay?: number | null;
 }
 
 export class CardResponseDto {

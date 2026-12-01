@@ -502,6 +502,10 @@ export interface CreditCard {
   last_four_digits: string;
   tag: string | null;
   created_at: string;
+  credit_limit: number | null;
+  financing_rate: number | null;
+  closing_day: number | null;
+  due_day: number | null;
 }
 
 export interface CardPayment {

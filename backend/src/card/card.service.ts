@@ -27,6 +27,10 @@ export class CardService {
         cardMode: dto.cardMode as any,
         lastFourDigits: dto.last4Digits,
         tag: dto.tag,
+        creditLimit: dto.creditLimit ?? undefined,
+        financingRate: dto.financingRate ?? undefined,
+        closingDay: dto.closingDay ?? undefined,
+        dueDay: dto.dueDay ?? undefined,
       },
     });
   }
@@ -56,6 +60,10 @@ export class CardService {
     if (dto.cardMode !== undefined) data.cardMode = dto.cardMode as any;
     if (dto.last4Digits !== undefined) data.lastFourDigits = dto.last4Digits;
     if (dto.tag !== undefined) data.tag = dto.tag;
+    if (dto.creditLimit !== undefined) data.creditLimit = dto.creditLimit;
+    if (dto.financingRate !== undefined) data.financingRate = dto.financingRate;
+    if (dto.closingDay !== undefined) data.closingDay = dto.closingDay;
+    if (dto.dueDay !== undefined) data.dueDay = dto.dueDay;
 
     return this.prisma.creditCard.update({
       where: { id: cardId },
