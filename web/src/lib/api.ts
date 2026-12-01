@@ -417,7 +417,9 @@ class ApiClient {
   async parseComprobante(file: File): Promise<ParsedComprobante> {
     const formData = new FormData();
     formData.append('file', file);
-    const response = await this.client.post('/comprobante/parse', formData);
+    const response = await this.client.post('/comprobante/parse', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
     return response.data;
   }
 
