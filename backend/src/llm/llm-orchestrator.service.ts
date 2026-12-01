@@ -94,6 +94,68 @@ Return ONLY valid JSON, no markdown:
     }
   }
 
+  /**
+   * Parse text extracted from a PDF comprobante (receipt/invoice/utility bill)
+   * into a structured expense using LLM.
+   */
+  async parseComprobanteText(
+    text: string,
+    fileName: string,
+    availableCategories: string[],
+    availableCards: Array<{ tag?: string; lastFourDigits: string; bankName: string }>,
+  ): Promise<ParsedExpenseFromLlm | null> {
+    if (!this.huaweiLlm.isAvailable()) {
+      this.logger.warn('LLM not available, skipping comprobante parsing');
+      return null;
+    }
+
+    const systemPrompt = `You are a financial document parser. The user provides text extracted from a PDF comprobante (receipt, invoice, or utility bill, usually from Argentina). Extract the expense information and return it as JSON.
+
+Rules:
+- Amount: the TOTAL amount paid (the total/final line, not subtotal or per-item prices). Handle Argentine format: dot as thousands separator, comma as decimals (e.g. 12.345,67 = 12345.67)
+- Currency: ARS (default), USD if the document is in dollars
+- Category: match the vendor/service to one of these exact category names: ${availableCategories.join(', ')}
+- Description: short description of what was paid (e.g. "Factura Edesur noviembre", "Compra MercadoLibre")
+- MerchantName: the company/service name (e.g. Edesur, Movistar, Coto, MercadoLibre)
+- PaymentMethod: "card" only if the document clearly indicates card payment, otherwise "cash"
+- CardIdentifier: card last 4 digits or tag if the document mentions it
+- TransactionDate: payment/invoice date as ISO string (source format usually DD/MM/YYYY), null if not found
+- Confidence: 0-1 how confident you are in the extraction
+
+Return ONLY valid JSON, no markdown:
+{"amount": 0, "currency": "ARS", "category": "", "description": "", "merchantName": "", "paymentMethod": "cash", "cardIdentifier": "", "transactionDate": null, "confidence": 0.9}`;
+
+    const truncated = text.length > 6000 ? text.substring(0, 6000) : text;
+    const userPrompt = `File name: ${fileName || 'comprobante.pdf'}\nAvailable cards: ${JSON.stringify(availableCards)}\n\nPDF text:\n${truncated}`;
+
+    try {
+      const response = await this.execute({
+        task: 'expense_parsing_simple',
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+        responseFormat: 'json',
+      });
+
+      const parsed = JSON.parse(response.content);
+      return {
+        amount: this.parseLlmAmount(parsed.amount),
+        currency: parsed.currency || 'ARS',
+        category: parsed.category || undefined,
+        description: parsed.description || undefined,
+        merchantName: parsed.merchantName || undefined,
+        paymentMethod: parsed.paymentMethod || 'cash',
+        cardIdentifier: parsed.cardIdentifier || undefined,
+        transactionDate: parsed.transactionDate || undefined,
+        confidence: parseFloat(parsed.confidence) || 0,
+      };
+    } catch (err) {
+      this.logger.error(`LLM comprobante parsing failed: ${err.message}`);
+      return null;
+    }
+  }
+
   private parseLlmAmount(raw: any): number {
     if (typeof raw === 'number') return raw;
     const str = String(raw).trim();

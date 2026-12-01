@@ -1,12 +1,12 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { useTranslation } from '@/i18n';
 import { apiClient } from '@/lib/api';
 import { formatCurrency, formatDate, cn, CURRENCIES } from '@/lib/utils';
-import type { Transaction, Category, TransactionQuery, Currency } from '@/types';
+import type { Transaction, Category, TransactionQuery, Currency, PaymentMethod } from '@/types';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { LoadingOverlay } from '@/components/ui/Spinner';
@@ -28,6 +28,8 @@ import {
   CreditCard as CreditCardIcon,
   AlertCircle,
   RefreshCw,
+  Upload,
+  Loader2,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
@@ -53,6 +55,17 @@ export default function TransactionsPage() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [modalType, setModalType] = useState<'expense' | 'income'>('expense');
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
+  const [isParsingPdf, setIsParsingPdf] = useState(false);
+  const [prefillValues, setPrefillValues] = useState<{
+    amount: string;
+    currency: Currency;
+    categoryId: string;
+    description: string;
+    merchantName: string;
+    transactionDate: string;
+    paymentMethod: PaymentMethod;
+  } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Check for query param action
   useEffect(() => {
@@ -159,7 +172,49 @@ export default function TransactionsPage() {
   const handleFormSuccess = () => {
     setShowAddModal(false);
     setEditingTransaction(null);
+    setPrefillValues(null);
     fetchData();
+  };
+
+  const handleComprobanteUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
+      addToast('warning', t('transactions.pdfInvalidFile'));
+      return;
+    }
+    setIsParsingPdf(true);
+    try {
+      const parsed = await apiClient.parseComprobante(file);
+      const matchedCategory = parsed.category
+        ? categories.find((c) => c.name.toLowerCase() === parsed.category!.toLowerCase())
+        : undefined;
+      const currency: Currency = parsed.currency === 'USD' || parsed.currency === 'EUR' ? parsed.currency : 'ARS';
+      setPrefillValues({
+        amount: String(parsed.amount),
+        currency,
+        categoryId: matchedCategory?.id || '',
+        description: parsed.description || '',
+        merchantName: parsed.merchant_name || '',
+        transactionDate: parsed.transaction_date
+          ? new Date(parsed.transaction_date).toISOString().slice(0, 10)
+          : new Date().toISOString().slice(0, 10),
+        paymentMethod: parsed.payment_method === 'card' ? 'card' : 'cash',
+      });
+      setModalType('expense');
+      setShowAddModal(true);
+      addToast('success', t('transactions.pdfParsed'));
+    } catch (err: unknown) {
+      const error = err as { code?: string };
+      if (error.code === 'COMPROBANTE_NO_TEXT') {
+        addToast('warning', t('transactions.pdfNoText'));
+      } else {
+        addToast('error', t('transactions.pdfParseFailed'));
+      }
+    } finally {
+      setIsParsingPdf(false);
+    }
   };
 
   return (
@@ -185,6 +240,21 @@ export default function TransactionsPage() {
             <Plus className="h-4 w-4" />
             {t('transactions.income')}
           </button>
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isParsingPdf}
+            className="btn-secondary flex items-center gap-2"
+          >
+            {isParsingPdf ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+            {t('transactions.uploadComprobante')}
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf,application/pdf"
+            className="hidden"
+            onChange={handleComprobanteUpload}
+          />
         </div>
       </div>
 
@@ -388,15 +458,16 @@ export default function TransactionsPage() {
       {/* Add Transaction Modal */}
       <Modal
         isOpen={showAddModal}
-        onClose={() => setShowAddModal(false)}
+        onClose={() => { setShowAddModal(false); setPrefillValues(null); }}
         title={modalType === 'expense' ? t('transactions.addExpense') : t('transactions.addIncome')}
         size="lg"
       >
         <TransactionForm
           type={modalType}
           categories={categories}
+          initialValues={prefillValues || undefined}
           onSuccess={handleFormSuccess}
-          onCancel={() => setShowAddModal(false)}
+          onCancel={() => { setShowAddModal(false); setPrefillValues(null); }}
         />
       </Modal>
 

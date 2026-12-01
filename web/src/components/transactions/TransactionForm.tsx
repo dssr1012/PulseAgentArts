@@ -14,30 +14,42 @@ interface TransactionFormProps {
   type: TransactionType;
   categories: Category[];
   transaction?: Transaction;
+  initialValues?: Partial<{
+    amount: string;
+    currency: Currency;
+    categoryId: string;
+    description: string;
+    merchantName: string;
+    transactionDate: string;
+    paymentMethod: PaymentMethod;
+    cardId: string;
+  }>;
   onSuccess: () => void;
   onCancel: () => void;
 }
 
-export function TransactionForm({ type, categories, transaction, onSuccess, onCancel }: TransactionFormProps) {
+export function TransactionForm({ type, categories, transaction, initialValues, onSuccess, onCancel }: TransactionFormProps) {
   const { addToast } = useToast();
   const { user } = useAuth();
   const { t } = useTranslation();
 
-  const [amount, setAmount] = useState(transaction?.amount?.toString() || '');
-  const [currency, setCurrency] = useState<Currency>(transaction?.currency || 'ARS');
-  const [categoryId, setCategoryId] = useState(transaction?.category_id || '');
-  const [description, setDescription] = useState(transaction?.description || '');
-  const [merchantName, setMerchantName] = useState(transaction?.merchant_name || '');
+  const [amount, setAmount] = useState(transaction?.amount?.toString() ?? initialValues?.amount ?? '');
+  const [currency, setCurrency] = useState<Currency>(transaction?.currency ?? initialValues?.currency ?? 'ARS');
+  const [categoryId, setCategoryId] = useState(transaction?.category_id ?? initialValues?.categoryId ?? '');
+  const [description, setDescription] = useState(transaction?.description ?? initialValues?.description ?? '');
+  const [merchantName, setMerchantName] = useState(transaction?.merchant_name ?? initialValues?.merchantName ?? '');
   const [transactionDate, setTransactionDate] = useState(
-    transaction?.transaction_date ? format(new Date(transaction.transaction_date), 'yyyy-MM-dd') : format(new Date(), 'yyyy-MM-dd')
+    transaction?.transaction_date
+      ? format(new Date(transaction.transaction_date), 'yyyy-MM-dd')
+      : initialValues?.transactionDate ?? format(new Date(), 'yyyy-MM-dd')
   );
   const [isPrivate, setIsPrivate] = useState(transaction?.is_private || false);
   const [hiddenUntil, setHiddenUntil] = useState(
     transaction?.hidden_until ? format(new Date(transaction.hidden_until), 'yyyy-MM-dd') : ''
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(transaction?.payment_method || 'cash');
-  const [cardId, setCardId] = useState(transaction?.card_id || '');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(transaction?.payment_method ?? initialValues?.paymentMethod ?? 'cash');
+  const [cardId, setCardId] = useState(transaction?.card_id ?? initialValues?.cardId ?? '');
   const [cards, setCards] = useState<CreditCard[]>([]);
 
   useEffect(() => {

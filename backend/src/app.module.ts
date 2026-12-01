@@ -16,6 +16,7 @@ import { SavingsGoalModule } from './savings-goal/savings-goal.module';
 import { TripModule } from './trip/trip.module';
 import { FundingSourceModule } from './funding-source/funding-source.module';
 import { PayrollModule } from './payroll/payroll.module';
+import { ComprobanteModule } from './comprobante/comprobante.module';
 import { StatementModule } from './statement/statement.module';
 import { AnomalyModule } from './anomaly/anomaly.module';
 import { PrivacyModule } from './privacy/privacy.module';
@@ -54,6 +55,7 @@ import { LoggerModule } from './common/logger/logger.module';
     TripModule,
     FundingSourceModule,
     PayrollModule,
+    ComprobanteModule,
     StatementModule,
     AnomalyModule,
     PrivacyModule,

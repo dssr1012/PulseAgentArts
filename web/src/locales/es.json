@@ -197,7 +197,12 @@
     "loadFailed": "Error al cargar transacciones.",
     "addExpense": "Agregar Gasto",
     "addIncome": "Agregar Ingreso",
-    "editTransaction": "Editar Transacción"
+    "editTransaction": "Editar Transacción",
+    "uploadComprobante": "Subir comprobante (PDF)",
+    "pdfParsed": "Comprobante leído: revisá los datos y guardá",
+    "pdfNoText": "El PDF parece escaneado (sin texto). Mandá una foto o cargá el gasto manualmente.",
+    "pdfParseFailed": "No se pudo leer el comprobante. Verificá que sea un PDF válido.",
+    "pdfInvalidFile": "Solo se aceptan archivos PDF"
   },
   "incomes": {
     "title": "Ingresos",

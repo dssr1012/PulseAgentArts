@@ -197,7 +197,12 @@
     "loadFailed": "Failed to load transactions.",
     "addExpense": "Add Expense",
     "addIncome": "Add Income",
-    "editTransaction": "Edit Transaction"
+    "editTransaction": "Edit Transaction",
+    "uploadComprobante": "Upload receipt (PDF)",
+    "pdfParsed": "Receipt parsed: review the data and save",
+    "pdfNoText": "The PDF appears to be scanned (no text). Send a photo or enter the expense manually.",
+    "pdfParseFailed": "Could not read the receipt. Make sure it is a valid PDF.",
+    "pdfInvalidFile": "Only PDF files are accepted"
   },
   "incomes": {
     "title": "Incomes",

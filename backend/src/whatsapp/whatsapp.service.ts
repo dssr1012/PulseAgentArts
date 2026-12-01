@@ -7,6 +7,7 @@ import { LlmOrchestratorService } from '../llm/llm-orchestrator.service';
 import { CopilotService } from '../projection/copilot.service';
 import { SttService } from '../stt/stt.service';
 import { VisionService } from '../stt/vision.service';
+import { ComprobanteService } from '../comprobante/comprobante.service';
 import { CardPaymentService } from '../card-payment/card-payment.service';
 import { ParsedExpenseFromLlm } from '../llm/llm.interface';
 import * as fs from 'fs';
@@ -38,6 +39,7 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
     private sttService: SttService,
     private visionService: VisionService,
     private cardPaymentService: CardPaymentService,
+    private comprobanteService: ComprobanteService,
   ) {
     this.authDir = this.config.get<string>('WHATSAPP_AUTH_DIR', './whatsapp-auth');
     if (!fs.existsSync(this.authDir)) {
@@ -282,6 +284,51 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
           }
         } catch (err) {
           this.logger.error('Image/receipt handling failed: ' + (err).message);
+        }
+      }
+
+      // Handle PDF documents (comprobantes) via text extraction + LLM
+      const docMsg = msg.message.documentMessage;
+      if (!text.trim() && !visionParsed && docMsg) {
+        const isPdfDoc =
+          docMsg.mimetype === 'application/pdf' ||
+          (docMsg.fileName || '').toLowerCase().endsWith('.pdf');
+        if (isPdfDoc) {
+          try {
+            const { downloadMediaMessage } = await import('@whiskeysockets/baileys');
+            const mediaBuffer = await downloadMediaMessage(msg, 'buffer', {}, { logger: this.logger } as any);
+            this.logger.log('Received PDF comprobante, extracting expense...');
+
+            const categories = await this.prisma.category.findMany({
+              where: { groupId: circleId },
+              select: { name: true },
+            });
+            const cards = await this.prisma.creditCard.findMany({
+              where: { groupId: circleId },
+              select: { tag: true, lastFourDigits: true, bankName: true },
+            });
+
+            visionParsed = await this.comprobanteService.parseExpenseFromPdf(
+              mediaBuffer as Buffer,
+              categories.map((c) => c.name),
+              cards.map((c) => ({ ...c, tag: c.tag || undefined })),
+              docMsg.fileName || 'comprobante.pdf',
+            );
+
+            if (visionParsed) {
+              if (!visionParsed.description) {
+                visionParsed.description = 'Gasto desde comprobante PDF';
+              }
+              this.logger.log(`PDF comprobante parsed: ${visionParsed.amount} ${visionParsed.currency} (confidence: ${visionParsed.confidence})`);
+            }
+          } catch (docErr: any) {
+            this.logger.error('PDF comprobante handling failed: ' + docErr.message);
+            const errBody = typeof docErr?.getResponse === 'function' ? docErr.getResponse() : null;
+            const reply = errBody?.errorCode === 'COMPROBANTE_NO_TEXT'
+              ? 'No pude leer el PDF (parece escaneado). Mandame una foto del comprobante.'
+              : 'No pude procesar el PDF. Intenta de nuevo o carga el gasto manualmente.';
+            await this.sendReply(userId, msg.key.remoteJid, reply);
+          }
         }
       }
 

@@ -7,10 +7,11 @@ import { LlmModule } from '../llm/llm.module';
 import { ProjectionModule } from '../projection/projection.module';
 import { SttModule } from '../stt/stt.module';
 import { CardPaymentModule } from '../card-payment/card-payment.module';
+import { ComprobanteModule } from '../comprobante/comprobante.module';
 import { CommonModule } from '../common/common.module';
 
 @Module({
-  imports: [TransactionModule, LlmModule, CommonModule, ProjectionModule, SttModule, CardPaymentModule],
+  imports: [TransactionModule, LlmModule, CommonModule, ProjectionModule, SttModule, CardPaymentModule, ComprobanteModule],
   controllers: [WhatsappController],
   providers: [WhatsappService, WhatsappMessageParser],
   exports: [WhatsappService],

@@ -12,6 +12,7 @@ import type {
   DomesticWorkLogsResponse,
   DomesticPaymentsResponse,
   PayrollReport,
+  ParsedComprobante,
 } from '@/types';
 
 // Relative by default so the browser calls same-origin /api/v1 through the
@@ -410,6 +411,13 @@ class ApiClient {
 
   async createExpense(data: Record<string, unknown>) {
     const response = await this.client.post('/expenses', data);
+    return response.data;
+  }
+
+  async parseComprobante(file: File): Promise<ParsedComprobante> {
+    const formData = new FormData();
+    formData.append('file', file);
+    const response = await this.client.post('/comprobante/parse', formData);
     return response.data;
   }
 

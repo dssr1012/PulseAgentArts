@@ -508,6 +508,18 @@ export interface CreditCard {
   due_day: number | null;
 }
 
+export interface ParsedComprobante {
+  amount: number;
+  currency: string;
+  category?: string;
+  description?: string;
+  merchant_name?: string;
+  payment_method?: string;
+  card_identifier?: string;
+  transaction_date?: string;
+  confidence: number;
+}
+
 export interface CardPayment {
   id: string;
   group_id: string;
