@@ -193,7 +193,9 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
         const shouldReconnect = lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
         session.status = 'disconnected';
         session.qrCode = null;
-        this.logger.warn(`WhatsApp disconnected for user ${userId}, reconnect: ${shouldReconnect}`);
+        const reason = lastDisconnect?.error?.output?.statusCode;
+        const reasonMsg = String(lastDisconnect?.error?.message || '').slice(0, 120);
+        this.logger.warn(`WhatsApp disconnected for user ${userId}, reason: ${reason ?? 'unknown'} (${reasonMsg}), reconnect: ${shouldReconnect}`);
 
         if (shouldReconnect) {
           setTimeout(() => this.startSession(userId), 3000);
