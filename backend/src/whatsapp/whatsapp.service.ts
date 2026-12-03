@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../common/prisma.service';
 import { TransactionService } from '../transaction/transaction.service';
 import { WhatsappMessageParser, ParsedExpenseMessage } from './whatsapp-message.parser';
+import { createWhatsAppProxyAgent, WhatsAppProxyAgent } from './whatsapp-proxy-agent';
 import { LlmOrchestratorService } from '../llm/llm-orchestrator.service';
 import { CopilotService } from '../projection/copilot.service';
 import { SttService } from '../stt/stt.service';
@@ -29,6 +30,7 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
   private readonly sessions = new Map<string, WhatsappSession>();
   private readonly authDir: string;
   private readonly enabled: boolean;
+  private readonly proxyAgent: WhatsAppProxyAgent | undefined;
 
   constructor(
     private prisma: PrismaService,
@@ -44,12 +46,16 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
   ) {
     this.authDir = this.config.get<string>('WHATSAPP_AUTH_DIR', './whatsapp-auth');
     this.enabled = this.config.get<string>('WHATSAPP_ENABLED', 'true') !== 'false';
+    this.proxyAgent = createWhatsAppProxyAgent(this.config.get<string>('WHATSAPP_PROXY_URL'));
     if (!fs.existsSync(this.authDir)) {
       fs.mkdirSync(this.authDir, { recursive: true });
     }
   }
 
   async onModuleInit(): Promise<void> {
+    if (this.proxyAgent) {
+      this.logger.log(`WhatsApp WS egress routed via proxy ${this.proxyAgent.description}`);
+    }
     if (!this.enabled) {
       this.logger.log('WhatsApp disabled via WHATSAPP_ENABLED env');
       return;
@@ -148,6 +154,7 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
       auth: state,
       printQRInTerminal: false,
       logger: baileysLogger as any,
+      ...(this.proxyAgent ? { agent: this.proxyAgent.agent } : {}),
     });
 
     const session: WhatsappSession = {
