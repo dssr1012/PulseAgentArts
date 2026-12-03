@@ -4,7 +4,7 @@ const nextConfig = {
   images: {
     domains: ["lh3.googleusercontent.com", "localhost"],
   },
-  allowedDevOrigins: ["159.138.118.60", "pulseexpends.duckdns.org"],
+  allowedDevOrigins: ["176.52.136.88", "pulseexpends.duckdns.org"],
   async rewrites() {
     return [
       {
