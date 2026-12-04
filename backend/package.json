@@ -30,7 +30,7 @@
     "@nestjs/throttler": "^6.7.1",
     "@prisma/client": "^5.22.0",
     "@types/cookie-parser": "^1.4.10",
-    "@whiskeysockets/baileys": "^7.0.0-rc14",
+    "@whiskeysockets/baileys": "^7.0.2",
     "argon2": "^0.40.0",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.1",
