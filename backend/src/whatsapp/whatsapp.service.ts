@@ -31,6 +31,12 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
   private readonly authDir: string;
   private readonly enabled: boolean;
   private readonly proxyAgent: WhatsAppProxyAgent | undefined;
+  // Bounded auto-reconnect state. Tracks reconnect attempts per user inside a
+  // rolling 1-hour window and the pending reconnect timers.
+  private readonly reconnectAttempts = new Map<string, number[]>();
+  private readonly reconnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private static readonly MAX_RECONNECTS_PER_HOUR = 5;
+  private static readonly RECONNECT_WINDOW_MS = 60 * 60 * 1000;
 
   constructor(
     private prisma: PrismaService,
@@ -87,6 +93,8 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
       return { qrCode: existing.qrCode, status: 'connecting' };
     }
 
+    // A manual (re)connect supersedes any scheduled auto-reconnect.
+    this.clearReconnectTimer(userId);
     await this.startSession(userId);
     const session = this.sessions.get(userId);
     return { qrCode: session?.qrCode || null, status: session?.status || 'connecting' };
@@ -102,6 +110,8 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
       }
     }
     this.sessions.delete(userId);
+    this.clearReconnectTimer(userId);
+    this.reconnectAttempts.delete(userId);
 
     const userAuthDir = path.join(this.authDir, userId);
     if (fs.existsSync(userAuthDir)) {
@@ -204,11 +214,14 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
         const reasonMsg = String(lastDisconnect?.error?.message || '').slice(0, 120);
         this.logger.warn(`WhatsApp disconnected for user ${userId}, reason: ${reason ?? 'unknown'} (${reasonMsg}), reconnect: ${shouldReconnect}`);
 
-        if (shouldReconnect) {
-          setTimeout(() => this.startSession(userId), 3000);
-        } else {
+        if (!shouldReconnect) {
+          // Logged out / banned: stop retrying entirely.
+          this.clearReconnectTimer(userId);
           this.sessions.delete(userId);
+          return;
         }
+
+        this.scheduleReconnect(userId);
       }
     });
 
@@ -658,7 +671,76 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  private clearReconnectTimer(userId: string): void {
+    const timer = this.reconnectTimers.get(userId);
+    if (timer) {
+      clearTimeout(timer);
+      this.reconnectTimers.delete(userId);
+    }
+  }
+
+  /**
+   * Bounded auto-reconnect.
+   *
+   * The old code retried every 3 seconds with no limit, which hammered the
+   * WhatsApp servers and triggered a 405 "Connection Failure" ban. We now allow
+   * at most MAX_RECONNECTS_PER_HOUR attempts per user inside a rolling 1-hour
+   * window, using exponential backoff inside that budget. When the budget is
+   * exhausted we stop retrying until the oldest attempt ages out of the window,
+   * so we never exceed 5 attempts in any given hour.
+   */
+  private scheduleReconnect(userId: string): void {
+    // Never stack multiple pending reconnect timers for the same user.
+    if (this.reconnectTimers.has(userId)) return;
+
+    const now = Date.now();
+    const recent = (this.reconnectAttempts.get(userId) || []).filter(
+      (ts) => now - ts < WhatsappService.RECONNECT_WINDOW_MS,
+    );
+    this.reconnectAttempts.set(userId, recent);
+
+    if (recent.length >= WhatsappService.MAX_RECONNECTS_PER_HOUR) {
+      const oldest = recent[0];
+      const waitMs = Math.max(oldest + WhatsappService.RECONNECT_WINDOW_MS - now, 1000);
+      this.logger.warn(
+        `WhatsApp reconnect cap reached for user ${userId} ` +
+          `(${recent.length}/${WhatsappService.MAX_RECONNECTS_PER_HOUR} attempts in the last hour). ` +
+          `Backing off; next attempt in ${Math.round(waitMs / 1000)}s.`,
+      );
+      const timer = setTimeout(() => {
+        this.reconnectTimers.delete(userId);
+        this.runReconnect(userId);
+      }, waitMs);
+      this.reconnectTimers.set(userId, timer);
+      return;
+    }
+
+    const backoffMs = Math.min(3000 * Math.pow(2, recent.length), 60000);
+    this.logger.log(
+      `Scheduling WhatsApp reconnect for user ${userId} in ${Math.round(backoffMs / 1000)}s ` +
+        `(attempt ${recent.length + 1}/${WhatsappService.MAX_RECONNECTS_PER_HOUR} this hour).`,
+    );
+    const timer = setTimeout(() => {
+      this.reconnectTimers.delete(userId);
+      this.runReconnect(userId);
+    }, backoffMs);
+    this.reconnectTimers.set(userId, timer);
+  }
+
+  private runReconnect(userId: string): void {
+    const attempts = this.reconnectAttempts.get(userId) || [];
+    attempts.push(Date.now());
+    this.reconnectAttempts.set(userId, attempts);
+    this.startSession(userId).catch((err) => {
+      this.logger.error(`WhatsApp reconnect failed for user ${userId}: ${err?.message}`);
+    });
+  }
+
   async onModuleDestroy(): Promise<void> {
+    for (const timer of this.reconnectTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.reconnectTimers.clear();
     for (const [userId, session] of this.sessions) {
       try {
         if (session.sock) await session.sock.end();
