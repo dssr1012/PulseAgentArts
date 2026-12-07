@@ -132,26 +132,21 @@ Return ONLY valid JSON, no markdown:
     if (!raw || raw === "null" || raw === null) return undefined;
     const str = String(raw).trim();
 
-    let date: Date | null = null;
-
-    const iso = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(T.*)?$/);
+    // Take the calendar date as written and normalize to UTC midnight, ignoring
+    // any time/timezone component (prevents off-by-one-day ingestion shifts).
+    const iso = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
     if (iso) {
-      date = new Date(str);
-    } else {
-      const dmy = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
-      if (dmy) {
-        let year = parseInt(dmy[3], 10);
-        if (year < 100) year += 2000;
-        date = new Date(year, parseInt(dmy[2], 10) - 1, parseInt(dmy[1], 10));
-      }
+      return new Date(Date.UTC(+iso[1], +iso[2] - 1, +iso[3])).toISOString();
+    }
+    const dmy = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
+    if (dmy) {
+      let year = parseInt(dmy[3], 10);
+      if (year < 100) year += 2000;
+      return new Date(Date.UTC(year, parseInt(dmy[2], 10) - 1, parseInt(dmy[1], 10))).toISOString();
     }
 
-    if (!date || isNaN(date.getTime())) {
-      this.logger.warn(`Invalid transactionDate from vision: "${str}", using current date`);
-      return undefined;
-    }
-
-    return date.toISOString();
+    this.logger.warn(`Invalid transactionDate from vision: "${str}", using current date`);
+    return undefined;
   }
 
   private parseAmount(raw: any): number {

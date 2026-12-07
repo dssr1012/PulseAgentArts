@@ -60,7 +60,7 @@ export const MODEL_ROUTING: Record<LlmTask, LlmModelConfig> = {
   expense_parsing_simple: {
     modelId: 'deepseek-v4.1-flash-1017',
     maxTokens: 2000,
-    temperature: 0.1,
+    temperature: 0,
   },
   // Mid-tier model for complex parsing (ambiguous messages, multiple items)
   expense_parsing_complex: {

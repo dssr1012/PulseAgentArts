@@ -58,7 +58,7 @@ Rules:
 - MerchantName: the store/business name if mentioned
 - PaymentMethod: "card" if mentions tarjeta/credito/debito, "cash" if mentions efectivo/contado
 - CardIdentifier: the card's last 4 digits or tag name if mentioned
-- TransactionDate: ISO date string if a date is mentioned (DD/MM or DD/MM/YYYY format), null if not
+- TransactionDate: date only in YYYY-MM-DD format (no time, no timezone) if a date is mentioned (source usually DD/MM or DD/MM/YYYY), null if not
 - Confidence: 0-1 how confident you are in the parsing
 
 Return ONLY valid JSON, no markdown:
@@ -85,13 +85,35 @@ Return ONLY valid JSON, no markdown:
         merchantName: parsed.merchantName || undefined,
         paymentMethod: parsed.paymentMethod || 'cash',
         cardIdentifier: parsed.cardIdentifier || undefined,
-        transactionDate: parsed.transactionDate || undefined,
+        transactionDate: this.normalizeDate(parsed.transactionDate),
         confidence: parseFloat(parsed.confidence) || 0,
       };
     } catch (err) {
       this.logger.error(`LLM expense parsing failed: ${err.message}`);
       return null;
     }
+  }
+
+  /**
+   * Normalize a model-provided date to a canonical calendar date at UTC midnight.
+   * Ignores any time/timezone component so values like "2026-11-03T00:00:00+03:00"
+   * or "03/11/2026" become "2026-11-03T00:00:00.000Z" — preventing off-by-one-day
+   * shifts when the model returns a shifted/offset date string.
+   */
+  private normalizeDate(raw: any): string | undefined {
+    if (!raw || raw === 'null') return undefined;
+    const str = String(raw).trim();
+    const iso = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (iso) {
+      return new Date(Date.UTC(+iso[1], +iso[2] - 1, +iso[3])).toISOString();
+    }
+    const dmy = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
+    if (dmy) {
+      let year = parseInt(dmy[3], 10);
+      if (year < 100) year += 2000;
+      return new Date(Date.UTC(year, parseInt(dmy[2], 10) - 1, parseInt(dmy[1], 10))).toISOString();
+    }
+    return undefined;
   }
 
   /**
@@ -119,7 +141,7 @@ Rules:
 - MerchantName: the company/service name (e.g. Edesur, Movistar, Coto, MercadoLibre)
 - PaymentMethod: "card" only if the document clearly indicates card payment, otherwise "cash"
 - CardIdentifier: card last 4 digits or tag if the document mentions it
-- TransactionDate: payment/invoice date as ISO string (source format usually DD/MM/YYYY), null if not found
+- TransactionDate: payment/invoice date as date-only YYYY-MM-DD (no time, no timezone), source format usually DD/MM/YYYY, null if not found
 - IsBankTransfer: true ONLY if this is a bank/wire transfer receipt (mentions "transferencia", CBU/CVU, alias, cuenta destino, importe transferido). Otherwise false
 - DestinationCbu: if IsBankTransfer, the destination CBU/CVU as digits only (strip spaces/dashes), else ""
 - DestinationAlias: if IsBankTransfer, the destination alias if present, else ""
@@ -151,7 +173,7 @@ Return ONLY valid JSON, no markdown:
         merchantName: parsed.merchantName || undefined,
         paymentMethod: parsed.paymentMethod || 'cash',
         cardIdentifier: parsed.cardIdentifier || undefined,
-        transactionDate: parsed.transactionDate || undefined,
+        transactionDate: this.normalizeDate(parsed.transactionDate),
         isBankTransfer: parsed.isBankTransfer === true,
         destinationCbu: parsed.destinationCbu || undefined,
         destinationAlias: parsed.destinationAlias || undefined,
