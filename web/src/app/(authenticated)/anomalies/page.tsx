@@ -7,8 +7,10 @@ import { useToast } from '@/contexts/ToastContext';
 import { useTranslation } from '@/i18n';
 import { apiClient } from '@/lib/api';
 import { formatCurrency, formatDate, cn } from '@/lib/utils';
-import type { AnomalyAlert, AnomalySeverity } from '@/types';
+import type { AnomalyAlert, AnomalySeverity, Category } from '@/types';
 import { Badge } from '@/components/ui/Badge';
+import { Modal } from '@/components/ui/Modal';
+import { TransactionForm } from '@/components/transactions/TransactionForm';
 import { LoadingOverlay } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/ui/Tabs';
 import {
@@ -34,6 +36,8 @@ export default function AnomaliesPage() {
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
   const [severityFilter, setSeverityFilter] = useState<AnomalySeverity | ''>('');
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [editingAlert, setEditingAlert] = useState<AnomalyAlert | null>(null);
 
   const fetchAlerts = useCallback(async () => {
     setIsLoading(true);
@@ -60,9 +64,19 @@ export default function AnomaliesPage() {
 
   useEffect(() => { fetchAlerts(); }, [fetchAlerts]);
 
-  const handleAssociate = async (expenseId: string) => {
+  useEffect(() => {
+    apiClient.getCategories().then(setCategories).catch(() => {});
+  }, []);
+
+  const handleAssociate = async (alert: AnomalyAlert) => {
+    if (!alert.matched_statement_item_id) {
+      addToast('warning', t('anomalies.noMatchToAssociate'));
+      return;
+    }
     try {
-      addToast('info', t('anomalies.associateHint'));
+      await apiClient.associateExpense(alert.expense_id, alert.matched_statement_item_id);
+      addToast('success', t('anomalies.associated'));
+      fetchAlerts();
     } catch {
       addToast('error', t('anomalies.associateFailed'));
     }
@@ -181,7 +195,7 @@ export default function AnomaliesPage() {
                   <div className="flex items-center gap-2 mt-3">
                     {(alert.available_actions || []).includes('associate') && (
                       <button
-                        onClick={() => handleAssociate(alert.expense_id)}
+                        onClick={() => handleAssociate(alert)}
                         className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium bg-pulse-blue-50 text-pulse-blue-600 hover:bg-pulse-blue-100 transition-colors"
                       >
                         <Link2 className="h-3.5 w-3.5" />
@@ -190,6 +204,7 @@ export default function AnomaliesPage() {
                     )}
                     {(alert.available_actions || []).includes('edit') && (
                       <button
+                        onClick={() => setEditingAlert(alert)}
                         className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium bg-gray-100 text-gray-700 hover:bg-gray-200 transition-colors"
                       >
                         <Edit2 className="h-3.5 w-3.5" />
@@ -224,6 +239,23 @@ export default function AnomaliesPage() {
           </div>
         </div>
       )}
+
+      <Modal
+        isOpen={!!editingAlert}
+        onClose={() => setEditingAlert(null)}
+        title={t('anomalies.editExpenseTitle')}
+        size="md"
+      >
+        {editingAlert?.expense && (
+          <TransactionForm
+            type="expense"
+            categories={categories}
+            transaction={editingAlert.expense}
+            onSuccess={() => { setEditingAlert(null); fetchAlerts(); }}
+            onCancel={() => setEditingAlert(null)}
+          />
+        )}
+      </Modal>
     </div>
   );
 }

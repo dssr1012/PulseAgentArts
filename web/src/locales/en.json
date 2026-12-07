@@ -259,6 +259,7 @@
     "minimumPayment": "Minimum Payment",
     "charges": "Charges",
     "resumeReconciliation": "Resume Reconciliation",
+    "additionalStatementCreated": "The additional card's statement was also created — reconcile it from that card.",
     "editCardTitle": "Edit card",
     "deleteCardTitle": "Delete card",
     "loadFailed": "Failed to load cards.",
@@ -319,6 +320,9 @@
     "discardFailed": "Failed to discard expense.",
     "associateHint": "Select the matching statement item to associate.",
     "associateFailed": "Failed to associate expense.",
+    "associated": "Expense associated and alert resolved.",
+    "noMatchToAssociate": "This expense has no matching statement charge to associate. Edit or discard it.",
+    "editExpenseTitle": "Edit flagged expense",
     "loadFailed": "Failed to load anomaly alerts."
   },
   "circle": {

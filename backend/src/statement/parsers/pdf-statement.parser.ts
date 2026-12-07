@@ -1,6 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
   ParsedStatement,
+  ParsedStatementCard,
+  ParsedStatementItem,
   IStatementParser,
 } from './statement-parser.interface';
 
@@ -85,6 +87,14 @@ export class PdfStatementParser implements IStatementParser {
   }
 
   private extractDataFromText(text: string): ParsedStatement {
+    // Santander "Resumen Visa" uses a different layout (slashes in dates,
+    // jammed columns, "Total a pagar"/"Mínimo a pagar"/"Cierre actual", and
+    // can bundle a principal + additional card). Handle it with a dedicated
+    // branch so its values (and its per-card split) are parsed correctly.
+    if (this.isSantanderResumen(text)) {
+      return this.parseSantander(text);
+    }
+
     const lines = text.split('\n').filter((l) => l.trim());
 
     const closingDate = this.extractClosingDate(text);
@@ -288,6 +298,166 @@ export class PdfStatementParser implements IStatementParser {
       });
     }
 
+    return items;
+  }
+
+  // ============================================================
+  // Santander "Resumen Visa" — dedicated layout
+  // ============================================================
+
+  private isSantanderResumen(text: string): boolean {
+    return (
+      /Resumen\s+Visa/i.test(text) &&
+      /Total a pagar/i.test(text) &&
+      /Nominal Anual/i.test(text)
+    );
+  }
+
+  private parseSlashDate(dayStr: string, monStr: string, yearStr: string): Date | null {
+    const day = parseInt(dayStr, 10);
+    const month = parseInt(monStr, 10);
+    const year = 2000 + parseInt(yearStr, 10);
+    if (isNaN(day) || isNaN(month) || isNaN(year)) return null;
+    return new Date(Date.UTC(year, month - 1, day));
+  }
+
+  private parseSantander(text: string): ParsedStatement {
+    const closingMatch = /Cierre\s+actual\s+(\d{2})\/(\d{2})\/(\d{2})/i.exec(text);
+    const dueMatch = /Vencimiento\s+actual\s+(\d{2})\/(\d{2})\/(\d{2})/i.exec(text);
+    const closingDate =
+      (closingMatch && this.parseSlashDate(closingMatch[1], closingMatch[2], closingMatch[3])) ||
+      new Date();
+    const dueDate =
+      (dueMatch && this.parseSlashDate(dueMatch[1], dueMatch[2], dueMatch[3])) || new Date();
+
+    const totalMatch = /Total a pagar[^]*?\$\s*([\d.,]+)/i.exec(text);
+    const minMatch = /M[íi]nimo a pagar[^]*?\$\s*([\d.,]+)/i.exec(text);
+    const limitMatch = /L[íi]mites[\s\S]{0,20}?De\s+compra[\s\S]{0,20}?\$\s*([\d.,]+)/i.exec(text);
+    const rateMatch = /Nominal Anual[^]*?En pesos:\s*([\d.,]+)\s*%/i.exec(text);
+
+    const totalAmount = (totalMatch && this.parseAmount(totalMatch[1])) ?? 0;
+    const minPayment = (minMatch && this.parseAmount(minMatch[1])) ?? 0;
+    const creditLimit = (limitMatch && this.parseAmount(limitMatch[1])) ?? undefined;
+    const financingRate = (rateMatch && this.parsePercentage(rateMatch[1])) ?? undefined;
+
+    const cards = this.parseSantanderSections(text);
+    const items = cards.flatMap((c) => c.items);
+
+    return {
+      closingDate,
+      dueDate,
+      totalAmount,
+      minPayment,
+      currency: 'ARS',
+      items,
+      creditLimit,
+      financingRate,
+      cards: cards.length > 1 ? cards : undefined,
+    };
+  }
+
+  private parseSantanderSections(text: string): ParsedStatementCard[] {
+    const sections: ParsedStatementCard[] = [];
+    const sectionRe =
+      /Movimientos de ([^\n]+)\nVisa cr[eé]dito terminada en (\d{4})\n([\s\S]*?)Subtotal de [^$\n]*\$\s*([\d.,]+)/g;
+    let match: RegExpExecArray | null;
+    while ((match = sectionRe.exec(text)) !== null) {
+      const holderName = match[1].trim();
+      const lastFourDigits = match[2].trim();
+      const body = match[3];
+      const totalAmount = this.parseAmount(match[4]) ?? 0;
+      const items = this.parseSantanderItems(body, lastFourDigits);
+      sections.push({ lastFourDigits, holderName, totalAmount, items });
+    }
+    return sections;
+  }
+
+  private parseSantanderItems(body: string, lastFourDigits: string): ParsedStatementItem[] {
+    const items: ParsedStatementItem[] = [];
+    const lines = body.split('\n').map((l) => l.trim()).filter((l) => l);
+    const plausibleTotals = [3, 6, 9, 12, 18, 24, 36];
+    let buffer = '';
+    let currentDate: Date | null = null;
+
+    for (const line of lines) {
+      if (/^Fecha\s*Descripci/i.test(line)) continue;
+      if (/^Copia fiel/i.test(line)) continue;
+      if (/^Subtotal\b/i.test(line)) break;
+
+      const amountMatch = /\$\s*([\d.,]+)\s*$/.exec(line);
+      if (amountMatch) {
+        const before = line.slice(0, amountMatch.index).trim();
+        let combined = (buffer ? buffer + ' ' : '') + before;
+
+        let date = currentDate;
+        const dm = /^(\d{2})\/(\d{2})\/(\d{2})(.*)$/.exec(combined);
+        if (dm) {
+          const parsedDate = this.parseSlashDate(dm[1], dm[2], dm[3]);
+          if (parsedDate) {
+            date = parsedDate;
+            currentDate = parsedDate;
+          }
+          combined = dm[4];
+        }
+
+        let mid = combined.trim();
+        let description = '';
+        let installmentNumber: number | undefined;
+        let totalInstallments: number | undefined;
+
+        // Lines look like "<desc><inst> de <total><comprobante>" with the
+        // columns jammed together, so split the trailing digit run into the
+        // installment count + comprobante using plausible installment counts.
+        const cuotaMatch = /^(.*?)(\d{1,2})\s+de\s+(\d+)$/.exec(mid);
+        if (cuotaMatch) {
+          description = cuotaMatch[1];
+          installmentNumber = parseInt(cuotaMatch[2], 10);
+          const digits = cuotaMatch[3];
+          if (digits.length >= 4 && plausibleTotals.includes(parseInt(digits.slice(0, 2), 10))) {
+            totalInstallments = parseInt(digits.slice(0, 2), 10);
+          } else {
+            totalInstallments = parseInt(digits.slice(0, 1), 10);
+          }
+        } else {
+          // No installment: a trailing run of >=6 digits is the comprobante.
+          const comp = /(\d{6,})\s*$/.exec(mid);
+          if (comp) mid = mid.slice(0, comp.index);
+          description = mid;
+        }
+
+        description = description
+          .replace(/[\s\-*]+$/, '')
+          .replace(/^\*+/, '')
+          .replace(/\s{2,}/g, ' ')
+          .trim();
+        const amount = this.parseAmount(amountMatch[1]);
+
+        if (amount !== null && description && date) {
+          const item: ParsedStatementItem = {
+            date,
+            description,
+            amount,
+            currency: 'ARS',
+            cardLastFourDigits: lastFourDigits,
+          };
+          if (installmentNumber && totalInstallments && installmentNumber <= totalInstallments) {
+            item.installmentNumber = installmentNumber;
+            item.totalInstallments = totalInstallments;
+          }
+          items.push(item);
+        }
+        buffer = '';
+      } else {
+        const dm = /^(\d{2})\/(\d{2})\/(\d{2})(.*)$/.exec(line);
+        if (dm) {
+          const parsedDate = this.parseSlashDate(dm[1], dm[2], dm[3]);
+          if (parsedDate) currentDate = parsedDate;
+          buffer = dm[4].trim();
+        } else {
+          buffer = (buffer ? buffer + ' ' : '') + line;
+        }
+      }
+    }
     return items;
   }
 }

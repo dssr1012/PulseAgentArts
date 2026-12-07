@@ -191,6 +191,13 @@ export class AnomalyService {
             categoryName: alert.transaction.category?.name ?? 'Uncategorized',
             userId: alert.transaction.userId,
             userName: alert.transaction.user?.givenName ?? 'Unknown',
+            type: alert.transaction.type,
+            paymentMethod: alert.transaction.paymentMethod,
+            cardId: alert.transaction.cardId,
+            isPrivate: alert.transaction.isPrivate,
+            hiddenUntil: alert.transaction.hiddenUntil,
+            source: alert.transaction.source,
+            confirmationStatus: alert.transaction.confirmationStatus,
           }
         : null,
       severity: alert.severity,

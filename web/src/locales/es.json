@@ -259,6 +259,7 @@
     "minimumPayment": "Pago Mínimo",
     "charges": "Cargos",
     "resumeReconciliation": "Continuar Conciliación",
+    "additionalStatementCreated": "También se creó el resumen de la tarjeta adicional: conciliálo desde esa tarjeta.",
     "editCardTitle": "Editar tarjeta",
     "deleteCardTitle": "Eliminar tarjeta",
     "loadFailed": "Error al cargar tarjetas.",
@@ -319,6 +320,9 @@
     "discardFailed": "Error al descartar gasto.",
     "associateHint": "Seleccioná el item del resumen coincidente para asociar.",
     "associateFailed": "Error al asociar gasto.",
+    "associated": "Gasto asociado y alerta resuelta.",
+    "noMatchToAssociate": "Este gasto no tiene un cargo del resumen para asociar. Editalo o descartalo.",
+    "editExpenseTitle": "Editar gasto marcado",
     "loadFailed": "Error al cargar alertas de anomalías."
   },
   "circle": {

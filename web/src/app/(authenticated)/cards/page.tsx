@@ -242,6 +242,14 @@ export default function CardsPage() {
 
   const handleStatementParsed = (preview: StatementPreview) => {
     setReconciliationPreviewId(preview.preview_id);
+    const extras = preview.additional_statements ?? [];
+    if (extras.length > 0) {
+      extras.forEach((s) => {
+        addToast('info', `${t('cards.additionalStatementCreated')} ••••${s.card_last_four}`);
+      });
+      // The additional card (and its statement) may have just been created.
+      fetchCards();
+    }
   };
 
   const handleResumeReconciliation = (stmtId: string) => {

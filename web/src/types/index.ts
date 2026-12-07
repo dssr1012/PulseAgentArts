@@ -641,6 +641,15 @@ export interface StatementItem {
   currency: Currency;
 }
 
+export interface AdditionalStatementInfo {
+  preview_id: string;
+  card_id: string;
+  card_last_four: string;
+  holder_name?: string;
+  item_count: number;
+  total_amount: number;
+}
+
 export interface StatementPreview {
   preview_id: string;
   closing_date: string;
@@ -649,6 +658,9 @@ export interface StatementPreview {
   min_payment: number;
   currency: Currency;
   items: StatementItem[];
+  // Statements created for other cards bundled in the same resumen
+  // (e.g. the additional card of a Santander "Resumen Visa").
+  additional_statements?: AdditionalStatementInfo[];
 }
 
 export interface ConfirmStatementRequest {

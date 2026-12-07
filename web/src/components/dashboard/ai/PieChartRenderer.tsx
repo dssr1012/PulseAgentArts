@@ -4,6 +4,14 @@ import React from 'react';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend } from 'recharts';
 import type { Widget } from './ai-dashboard-types';
 
+// Distinct colour per slice so each category (e.g. each card in the debt
+// distribution) is visually distinguishable instead of all sharing the
+// single series colour.
+const CHART_COLORS = [
+  '#3B82F6', '#EF4444', '#10B981', '#FBBF24', '#8B5CF6',
+  '#F97316', '#06B6D4', '#EC4899', '#6366F1', '#84CC16',
+];
+
 const CustomTooltip = ({ active, payload }: any) => {
   if (active && payload && payload.length) {
     const entry = payload[0];
@@ -21,10 +29,10 @@ const CustomTooltip = ({ active, payload }: any) => {
 export function PieChartRenderer({ widget }: { widget: Widget }) {
   if (!widget.data || !widget.series) return null;
   const series = widget.series[0];
-  const pieData = widget.data.map((d) => ({
+  const pieData = widget.data.map((d, i) => ({
     name: String(d[widget.x_key || 'name']),
     value: Number(d[series?.data_key || 'value']),
-    color: series?.color || '#3B82F6',
+    color: CHART_COLORS[i % CHART_COLORS.length],
   }));
   return (
     <div className="card">

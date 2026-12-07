@@ -9,6 +9,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../common/prisma.service';
 import { PdfStatementParser } from './parsers/pdf-statement.parser';
+import { ParsedStatement, ParsedStatementCard, ParsedStatementItem } from './parsers/statement-parser.interface';
 import { StatementPasswordCrypto } from '../common/statement-password.crypto';
 import { AnomalyService } from '../anomaly/anomaly.service';
 import { AcceptItemsDto, ReportFraudDto } from './dto/statement.dto';
@@ -71,7 +72,7 @@ export class StatementService {
       });
     }
 
-    let tempFilePath: string | null = null;
+    const createdFiles: string[] = [];
 
     try {
       let parsed;
@@ -98,99 +99,120 @@ export class StatementService {
         });
       }
 
-      const closeDate = parsed.closingDate;
-      const dayStart = new Date(closeDate);
-      dayStart.setHours(0, 0, 0, 0);
-      const dayEnd = new Date(closeDate);
-      dayEnd.setHours(23, 59, 59, 999);
-
-      const existing = await this.prisma.cardStatement.findFirst({
-        where: {
-          cardId,
-          closeDate: { gte: dayStart, lte: dayEnd },
-        },
-      });
-
-      if (existing) {
-        if (existing.isConfirmed) {
-          throw new ConflictException({
-            errorCode: 'STMT_ALREADY_UPLOADED',
-            message: `A statement with closing date ${closeDate.toLocaleDateString()} has already been confirmed for this card.`,
-          });
-        }
-        await this.prisma.statementItem.deleteMany({
-          where: { statementId: existing.id },
-        });
-        await this.prisma.cardStatement.delete({
-          where: { id: existing.id },
-        });
-        if (existing.filePath) {
-          try { fs.unlinkSync(existing.filePath); } catch { }
-        }
-      }
-
       const tempDir = this.config.get<string>('STATEMENT_TEMP_DIR', './uploads/statements');
       if (!fs.existsSync(tempDir)) {
         fs.mkdirSync(tempDir, { recursive: true });
       }
 
-      const previewId = crypto.randomUUID();
-      const filePath = path.join(tempDir, `${previewId}.pdf`);
-      fs.writeFileSync(filePath, file.buffer);
-      tempFilePath = filePath;
+      // Multi-card resumen (e.g. Santander principal + additional card): file
+      // one statement per card, auto-creating any missing additional card.
+      if (parsed.cards && parsed.cards.length > 1) {
+        const prepared: Array<{
+          card: any;
+          isPrimary: boolean;
+          section: ParsedStatementCard;
+          payload: { totalAmount: number; minPayment: number; items: ParsedStatementItem[] };
+        }> = [];
 
-      const statement = await this.prisma.cardStatement.create({
-        data: {
-          id: previewId,
-          cardId,
-          closeDate: parsed.closingDate,
-          dueDate: parsed.dueDate,
-          totalAmount: parsed.totalAmount,
-          minPayment: parsed.minPayment,
-          currency: parsed.currency as any,
-          filePath,
-        },
-      });
+        for (const section of parsed.cards) {
+          const targetCard = await this.prisma.creditCard.findFirst({
+            where: { groupId: circleId, lastFourDigits: section.lastFourDigits },
+          });
+          // Reject only if this card already has a CONFIRMED statement for this close date.
+          if (targetCard) {
+            const dayStart = new Date(parsed.closingDate); dayStart.setHours(0, 0, 0, 0);
+            const dayEnd = new Date(parsed.closingDate); dayEnd.setHours(23, 59, 59, 999);
+            const existing = await this.prisma.cardStatement.findFirst({
+              where: { cardId: targetCard.id, closeDate: { gte: dayStart, lte: dayEnd } },
+            });
+            if (existing && existing.isConfirmed) {
+              throw new ConflictException({
+                errorCode: 'STMT_ALREADY_UPLOADED',
+                message:
+                  `A statement with closing date ${parsed.closingDate.toLocaleDateString()} ` +
+                  `has already been confirmed for card ••••${section.lastFourDigits}.`,
+              });
+            }
+          }
+          prepared.push({
+            card: targetCard,
+            isPrimary: !!targetCard && targetCard.id === cardId,
+            section,
+            payload: { totalAmount: section.totalAmount, minPayment: 0, items: section.items },
+          });
+        }
 
-      // Auto-populate card metadata from statement
-      const cardUpdate: any = {};
-      if (parsed.creditLimit !== undefined && parsed.creditLimit > 0) {
-        cardUpdate.creditLimit = parsed.creditLimit;
-      }
-      if (parsed.financingRate !== undefined && parsed.financingRate > 0) {
-        cardUpdate.financingRate = parsed.financingRate;
-      }
-      // Infer closing and due days from statement dates
-      const closingDay = parsed.closingDate.getDate();
-      const dueDay = parsed.dueDate.getDate();
-      if (closingDay >= 1 && closingDay <= 31) {
-        cardUpdate.closingDay = closingDay;
-      }
-      if (dueDay >= 1 && dueDay <= 31) {
-        cardUpdate.dueDay = dueDay;
-      }
+        const results: Array<{
+          card: any;
+          isPrimary: boolean;
+          statement: any;
+          payload: { totalAmount: number; minPayment: number; items: ParsedStatementItem[] };
+        }> = [];
 
-      if (Object.keys(cardUpdate).length > 0) {
-        await this.prisma.creditCard.update({
-          where: { id: cardId },
-          data: cardUpdate,
-        });
-        this.logger.log(`Auto-populated card ${cardId} metadata: ${JSON.stringify(cardUpdate)}`);
-      }
+        for (const entry of prepared) {
+          let target = entry.card;
+          if (!target) {
+            target = await this.prisma.creditCard.create({
+              data: {
+                groupId: circleId,
+                bankName: card.bankName,
+                cardType: card.cardType,
+                cardMode: 'credit',
+                lastFourDigits: entry.section.lastFourDigits,
+                tag: entry.section.holderName ? entry.section.holderName.slice(0, 50) : undefined,
+              },
+            });
+            const holderSuffix = entry.section.holderName ? ` (${entry.section.holderName})` : '';
+            this.logger.log(
+              `Auto-created additional card ••••${entry.section.lastFourDigits}${holderSuffix} from resumen`,
+            );
+          }
+          // The combined minimum payment belongs on the principal card only.
+          if (target.id === cardId) {
+            entry.payload.minPayment = parsed.minPayment;
+          }
+          const statement = await this.saveParsedStatement(
+            target, parsed, entry.payload, file.buffer, tempDir, createdFiles,
+          );
+          results.push({
+            card: target,
+            isPrimary: target.id === cardId,
+            statement,
+            payload: entry.payload,
+          });
+        }
 
-      if (parsed.items.length > 0) {
-        await this.prisma.statementItem.createMany({
-          data: parsed.items.map((item) => ({
-            statementId: statement.id,
-            date: item.date,
-            description: item.description,
-            amount: item.amount,
-            currency: item.currency as any,
-            installmentNumber: item.installmentNumber ?? null,
-            totalInstallments: item.totalInstallments ?? null,
+        const primary = results.find((r) => r.isPrimary) || results[0];
+        const additional = results.filter((r) => r !== primary);
+
+        return {
+          previewId: primary.statement.id,
+          closingDate: parsed.closingDate.toISOString(),
+          dueDate: parsed.dueDate.toISOString(),
+          totalAmount: primary.payload.totalAmount,
+          minPayment: primary.payload.minPayment,
+          currency: parsed.currency,
+          items: primary.payload.items.map((item) => this.serializeItem(item)),
+          additionalStatements: additional.map((r) => ({
+            previewId: r.statement.id,
+            cardId: r.card.id,
+            cardLastFour: r.card.lastFourDigits,
+            holderName: r.card.tag ?? undefined,
+            itemCount: r.payload.items.length,
+            totalAmount: r.payload.totalAmount,
           })),
-        });
+        };
       }
+
+      // Single-card statement
+      const statement = await this.saveParsedStatement(
+        card,
+        parsed,
+        { totalAmount: parsed.totalAmount, minPayment: parsed.minPayment, items: parsed.items },
+        file.buffer,
+        tempDir,
+        createdFiles,
+      );
 
       return {
         previewId: statement.id,
@@ -199,18 +221,12 @@ export class StatementService {
         totalAmount: parsed.totalAmount,
         minPayment: parsed.minPayment,
         currency: parsed.currency,
-        items: parsed.items.map((item) => ({
-          date: item.date.toISOString(),
-          description: item.description,
-          amount: item.amount,
-          currency: item.currency,
-          installmentNumber: item.installmentNumber ?? null,
-          totalInstallments: item.totalInstallments ?? null,
-        })),
+        items: parsed.items.map((item) => this.serializeItem(item)),
+        additionalStatements: [],
       };
     } catch (error) {
-      if (tempFilePath) {
-        try { fs.unlinkSync(tempFilePath); } catch { }
+      for (const f of createdFiles) {
+        try { fs.unlinkSync(f); } catch { }
       }
       if (error instanceof ConflictException) {
         throw error;
@@ -227,6 +243,110 @@ export class StatementService {
         message: 'Failed to parse the statement file',
       });
     }
+  }
+
+  /**
+   * Persists a CardStatement (+items) for a single card, replacing any
+   * unconfirmed statement for the same close date, and auto-populates card
+   * metadata (limit, TNA, closing/due day) from the parsed resumen.
+   */
+  private async saveParsedStatement(
+    card: any,
+    parsed: ParsedStatement,
+    payload: { totalAmount: number; minPayment: number; items: ParsedStatementItem[] },
+    fileBuffer: Buffer,
+    tempDir: string,
+    createdFiles: string[],
+  ) {
+    const closeDate = parsed.closingDate;
+    const dayStart = new Date(closeDate); dayStart.setHours(0, 0, 0, 0);
+    const dayEnd = new Date(closeDate); dayEnd.setHours(23, 59, 59, 999);
+
+    const existing = await this.prisma.cardStatement.findFirst({
+      where: { cardId: card.id, closeDate: { gte: dayStart, lte: dayEnd } },
+    });
+
+    if (existing) {
+      if (existing.isConfirmed) {
+        throw new ConflictException({
+          errorCode: 'STMT_ALREADY_UPLOADED',
+          message:
+            `A statement with closing date ${closeDate.toLocaleDateString()} ` +
+            `has already been confirmed for this card.`,
+        });
+      }
+      await this.prisma.statementItem.deleteMany({ where: { statementId: existing.id } });
+      await this.prisma.cardStatement.delete({ where: { id: existing.id } });
+      if (existing.filePath) {
+        try { fs.unlinkSync(existing.filePath); } catch { }
+      }
+    }
+
+    const statementId = crypto.randomUUID();
+    const filePath = path.join(tempDir, `${statementId}.pdf`);
+    fs.writeFileSync(filePath, fileBuffer);
+    createdFiles.push(filePath);
+
+    const statement = await this.prisma.cardStatement.create({
+      data: {
+        id: statementId,
+        cardId: card.id,
+        closeDate: parsed.closingDate,
+        dueDate: parsed.dueDate,
+        totalAmount: payload.totalAmount,
+        minPayment: payload.minPayment,
+        currency: parsed.currency as any,
+        filePath,
+      },
+    });
+
+    if (payload.items.length > 0) {
+      await this.prisma.statementItem.createMany({
+        data: payload.items.map((item) => ({
+          statementId: statement.id,
+          date: item.date,
+          description: item.description,
+          amount: item.amount,
+          currency: item.currency as any,
+          installmentNumber: item.installmentNumber ?? null,
+          totalInstallments: item.totalInstallments ?? null,
+        })),
+      });
+    }
+
+    // Auto-populate card metadata from statement
+    const cardUpdate: any = {};
+    if (parsed.creditLimit !== undefined && parsed.creditLimit > 0) {
+      cardUpdate.creditLimit = parsed.creditLimit;
+    }
+    if (parsed.financingRate !== undefined && parsed.financingRate > 0) {
+      cardUpdate.financingRate = parsed.financingRate;
+    }
+    const closingDay = parsed.closingDate.getDate();
+    const dueDay = parsed.dueDate.getDate();
+    if (closingDay >= 1 && closingDay <= 31) {
+      cardUpdate.closingDay = closingDay;
+    }
+    if (dueDay >= 1 && dueDay <= 31) {
+      cardUpdate.dueDay = dueDay;
+    }
+    if (Object.keys(cardUpdate).length > 0) {
+      await this.prisma.creditCard.update({ where: { id: card.id }, data: cardUpdate });
+      this.logger.log(`Auto-populated card ${card.id} metadata: ${JSON.stringify(cardUpdate)}`);
+    }
+
+    return statement;
+  }
+
+  private serializeItem(item: ParsedStatementItem) {
+    return {
+      date: item.date.toISOString(),
+      description: item.description,
+      amount: item.amount,
+      currency: item.currency,
+      installmentNumber: item.installmentNumber ?? null,
+      totalInstallments: item.totalInstallments ?? null,
+    };
   }
 
   async reconcileStatement(previewId: string, circleId: string) {
