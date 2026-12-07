@@ -10,6 +10,7 @@ import { SttService } from '../stt/stt.service';
 import { VisionService } from '../stt/vision.service';
 import { ComprobanteService } from '../comprobante/comprobante.service';
 import { CardPaymentService } from '../card-payment/card-payment.service';
+import { PayrollService } from '../payroll/payroll.service';
 import { ParsedExpenseFromLlm } from '../llm/llm.interface';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -49,6 +50,7 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
     private visionService: VisionService,
     private cardPaymentService: CardPaymentService,
     private comprobanteService: ComprobanteService,
+    private payrollService: PayrollService,
   ) {
     this.authDir = this.config.get<string>('WHATSAPP_AUTH_DIR', './whatsapp-auth');
     this.enabled = this.config.get<string>('WHATSAPP_ENABLED', 'true') !== 'false';
@@ -373,6 +375,30 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
         continue;
       }
 
+      // Payroll: a bank transfer receipt -> record a payroll payment (+ hours)
+      // for the employee whose CBU/alias matches the destination.
+      let transferUnmatched = false;
+      if (
+        visionParsed &&
+        (visionParsed.isBankTransfer || visionParsed.destinationCbu || visionParsed.destinationAlias)
+      ) {
+        const payroll = await this.tryHandlePayrollTransfer(circleId, userId, visionParsed);
+        if (payroll) {
+          await this.sendReply(
+            userId,
+            msg.key.remoteJid,
+            `Pago de sueldo cargado: $${payroll.amount} para ${payroll.employeeName}` +
+              (payroll.hours > 0 ? ` (${payroll.hours} hs)` : '') +
+              '.',
+          );
+          this.logger.log(
+            `Payroll payment from transfer for ${payroll.employeeName}: $${payroll.amount} (${payroll.hours} hs)`,
+          );
+          continue;
+        }
+        transferUnmatched = true;
+      }
+
       // If vision already parsed the expense, use it directly; otherwise parse text
       let parsed: ParsedExpenseMessage | null = null;
 
@@ -492,10 +518,13 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
         });
 
         const paymentLabel = paymentMethod === 'card' && cardId ? ' (tarjeta)' : ' (efectivo)';
+        const unmatchedNote = transferUnmatched
+          ? ' No encontré un empleado con ese CBU/alias; lo guardé como gasto.'
+          : '';
         await this.sendReply(
           userId,
           msg.key.remoteJid,
-          `Gasto cargado: $${parsed.amount} en "${parsed.description}"${paymentLabel} (pendiente de confirmación)`,
+          `Gasto cargado: $${parsed.amount} en "${parsed.description}"${paymentLabel} (pendiente de confirmación)${unmatchedNote}`,
         );
         this.logger.log(`Expense created via WhatsApp for user ${userId}: ${created.id}`);
       } catch (err) {
@@ -550,6 +579,69 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
     await this.prisma.whatsappGroup.deleteMany({
       where: { userId, groupJid },
     });
+  }
+
+  /**
+   * If a bank-transfer receipt's destination CBU/alias matches a domestic
+   * employee, record a payroll payment for the amount and a work log with
+   * hours = amount / hourly rate. Returns null when no employee matches.
+   */
+  private async tryHandlePayrollTransfer(
+    circleId: string,
+    userId: string,
+    parsed: ParsedExpenseFromLlm,
+  ): Promise<{ employeeName: string; amount: number; hours: number } | null> {
+    const cbu = (parsed.destinationCbu || '').replace(/\D/g, '');
+    const alias = (parsed.destinationAlias || '').trim().toLowerCase();
+    if ((!cbu && !alias) || !(parsed.amount > 0)) return null;
+
+    const employees = await this.prisma.domesticEmployee.findMany({
+      where: { groupId: circleId },
+      select: { id: true, name: true, hourlyRate: true, cbu: true, alias: true },
+    });
+
+    const employee = employees.find(
+      (e) =>
+        (cbu.length > 0 && (e.cbu || '').replace(/\D/g, '') === cbu) ||
+        (alias.length > 0 && (e.alias || '').trim().toLowerCase() === alias),
+    );
+    if (!employee) return null;
+
+    const amount = parsed.amount;
+    const rate = Number(employee.hourlyRate);
+    const hours = rate > 0 ? Math.round((amount / rate) * 100) / 100 : 0;
+    const date = this.parseReceiptDate(parsed.transactionDate);
+
+    await this.payrollService.createPaymentFromTransfer(circleId, userId, {
+      employeeId: employee.id,
+      date,
+      amount,
+      note: 'Transferencia (WhatsApp)',
+    });
+
+    if (hours > 0) {
+      await this.prisma.domesticWorkLog.upsert({
+        where: { employeeId_date: { employeeId: employee.id, date } },
+        create: {
+          groupId: circleId,
+          employeeId: employee.id,
+          date,
+          hours,
+          note: 'Pago por transferencia',
+        },
+        update: { hours: { increment: hours } },
+      });
+    }
+
+    return { employeeName: employee.name, amount, hours };
+  }
+
+  private parseReceiptDate(raw?: string): Date {
+    if (raw) {
+      const d = new Date(raw);
+      if (!isNaN(d.getTime())) return d;
+    }
+    return new Date();
   }
 
   private async tryHandleCardPayment(

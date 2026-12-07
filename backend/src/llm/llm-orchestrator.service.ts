@@ -109,7 +109,7 @@ Return ONLY valid JSON, no markdown:
       return null;
     }
 
-    const systemPrompt = `You are a financial document parser. The user provides text extracted from a PDF comprobante (receipt, invoice, or utility bill, usually from Argentina). Extract the expense information and return it as JSON.
+    const systemPrompt = `You are a financial document parser. The user provides text extracted from a PDF comprobante (receipt, invoice, utility bill, or bank transfer receipt, usually from Argentina). Extract the information and return it as JSON.
 
 Rules:
 - Amount: the TOTAL amount paid (the total/final line, not subtotal or per-item prices). Handle Argentine format: dot as thousands separator, comma as decimals (e.g. 12.345,67 = 12345.67)
@@ -120,10 +120,14 @@ Rules:
 - PaymentMethod: "card" only if the document clearly indicates card payment, otherwise "cash"
 - CardIdentifier: card last 4 digits or tag if the document mentions it
 - TransactionDate: payment/invoice date as ISO string (source format usually DD/MM/YYYY), null if not found
+- IsBankTransfer: true ONLY if this is a bank/wire transfer receipt (mentions "transferencia", CBU/CVU, alias, cuenta destino, importe transferido). Otherwise false
+- DestinationCbu: if IsBankTransfer, the destination CBU/CVU as digits only (strip spaces/dashes), else ""
+- DestinationAlias: if IsBankTransfer, the destination alias if present, else ""
+- BeneficiaryName: if IsBankTransfer, the destination holder/beneficiary name if present, else ""
 - Confidence: 0-1 how confident you are in the extraction
 
 Return ONLY valid JSON, no markdown:
-{"amount": 0, "currency": "ARS", "category": "", "description": "", "merchantName": "", "paymentMethod": "cash", "cardIdentifier": "", "transactionDate": null, "confidence": 0.9}`;
+{"amount": 0, "currency": "ARS", "category": "", "description": "", "merchantName": "", "paymentMethod": "cash", "cardIdentifier": "", "transactionDate": null, "isBankTransfer": false, "destinationCbu": "", "destinationAlias": "", "beneficiaryName": "", "confidence": 0.9}`;
 
     const truncated = text.length > 6000 ? text.substring(0, 6000) : text;
     const userPrompt = `File name: ${fileName || 'comprobante.pdf'}\nAvailable cards: ${JSON.stringify(availableCards)}\n\nPDF text:\n${truncated}`;
@@ -148,6 +152,10 @@ Return ONLY valid JSON, no markdown:
         paymentMethod: parsed.paymentMethod || 'cash',
         cardIdentifier: parsed.cardIdentifier || undefined,
         transactionDate: parsed.transactionDate || undefined,
+        isBankTransfer: parsed.isBankTransfer === true,
+        destinationCbu: parsed.destinationCbu || undefined,
+        destinationAlias: parsed.destinationAlias || undefined,
+        beneficiaryName: parsed.beneficiaryName || undefined,
         confidence: parseFloat(parsed.confidence) || 0,
       };
     } catch (err) {

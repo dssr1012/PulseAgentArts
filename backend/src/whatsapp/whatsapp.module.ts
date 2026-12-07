@@ -9,9 +9,10 @@ import { SttModule } from '../stt/stt.module';
 import { CardPaymentModule } from '../card-payment/card-payment.module';
 import { ComprobanteModule } from '../comprobante/comprobante.module';
 import { CommonModule } from '../common/common.module';
+import { PayrollModule } from '../payroll/payroll.module';
 
 @Module({
-  imports: [TransactionModule, LlmModule, CommonModule, ProjectionModule, SttModule, CardPaymentModule, ComprobanteModule],
+  imports: [TransactionModule, LlmModule, CommonModule, ProjectionModule, SttModule, CardPaymentModule, ComprobanteModule, PayrollModule],
   controllers: [WhatsappController],
   providers: [WhatsappService, WhatsappMessageParser],
   exports: [WhatsappService],

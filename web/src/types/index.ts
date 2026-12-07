@@ -198,12 +198,17 @@ export interface CardCycleMonth {
   month: number;
   consumption: number;
   interest: number | null;
+  manual_interest: number | null;
+  auto_interest: number | null;
+  interest_source: 'manual' | 'auto' | null;
   min_payment: number | null;
   statement_close_date: string | null;
   statement_due_date: string | null;
   planned_payment: number | null;
   real_payment: number;
   balance: number;
+  projected_balance: number;
+  is_actual: boolean;
 }
 
 export interface CardCycleCardEntry {
@@ -226,6 +231,7 @@ export interface CardCycleCardEntry {
     planned_payment: number;
     real_payment: number;
     end_balance: number;
+    end_projected_balance: number;
   };
 }
 
@@ -341,6 +347,8 @@ export interface DomesticEmployee {
   hourly_rate: number;
   is_active: boolean;
   notes: string | null;
+  cbu: string | null;
+  alias: string | null;
   created_at: string;
 }
 
@@ -358,7 +366,7 @@ export interface DomesticWorkLog {
 }
 
 export interface DomesticWorkLogsResponse {
-  workLogs: DomesticWorkLog[];
+  work_logs: DomesticWorkLog[];
 }
 
 export interface DomesticPayment {

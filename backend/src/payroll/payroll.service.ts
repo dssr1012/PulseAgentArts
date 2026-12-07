@@ -41,6 +41,89 @@ export class PayrollService {
     return source;
   }
 
+  /**
+   * Ensure a payroll category exists so each domestic payment can be mirrored
+   * into an expense Transaction and therefore counted in total expenses.
+   */
+  private async getOrCreatePayrollCategory(groupId: string) {
+    const existing = await this.prisma.category.findFirst({
+      where: {
+        groupId,
+        name: { in: ['Sueldo Doméstico', 'Sueldos', 'Sueldo'] },
+      },
+    });
+    if (existing) return existing;
+    return this.prisma.category.create({
+      data: { groupId, name: 'Sueldo Doméstico', isDefault: false },
+    });
+  }
+
+  private async getBaseCurrency(groupId: string) {
+    const group = await this.prisma.familyGroup.findUnique({
+      where: { id: groupId },
+      select: { baseCurrency: true },
+    });
+    return group?.baseCurrency ?? 'ARS';
+  }
+
+  /**
+   * Create a DomesticPayment together with its mirrored expense Transaction in
+   * one atomic operation, linking them via DomesticPayment.transactionId.
+   */
+  private async recordPayment(
+    groupId: string,
+    userId: string,
+    data: {
+      employeeId: string;
+      date: Date;
+      amount: number;
+      fundingSourceId: string | null;
+      note: string | null;
+    },
+    source: 'manual' | 'whatsapp',
+  ) {
+    const employee = await this.prisma.domesticEmployee.findUnique({
+      where: { id: data.employeeId },
+      select: { name: true },
+    });
+    const [category, currency] = await Promise.all([
+      this.getOrCreatePayrollCategory(groupId),
+      this.getBaseCurrency(groupId),
+    ]);
+
+    return this.prisma.$transaction(async (tx) => {
+      const payment = await tx.domesticPayment.create({
+        data: {
+          groupId,
+          employeeId: data.employeeId,
+          date: data.date,
+          amount: data.amount,
+          fundingSourceId: data.fundingSourceId,
+          note: data.note,
+        },
+      });
+      const expense = await tx.transaction.create({
+        data: {
+          groupId,
+          userId,
+          type: 'expense',
+          amount: data.amount,
+          currency: currency as any,
+          categoryId: category.id,
+          description: `Sueldo doméstico — ${employee?.name ?? 'empleado'}`,
+          source: source as any,
+          confirmationStatus: 'confirmed',
+          transactionDate: data.date,
+          paymentMethod: 'cash',
+        },
+      });
+      return tx.domesticPayment.update({
+        where: { id: payment.id },
+        data: { transactionId: expense.id },
+      });
+    });
+  }
+
   // ---------- Employees ----------
 
   async listEmployees(circleId: string) {
@@ -55,6 +138,8 @@ export class PayrollService {
         hourlyRate: Number(e.hourlyRate),
         isActive: e.isActive,
         notes: e.notes,
+        cbu: e.cbu,
+        alias: e.alias,
         createdAt: e.createdAt,
       })),
     };
@@ -67,6 +152,8 @@ export class PayrollService {
         name: dto.name,
         hourlyRate: dto.hourlyRate,
         notes: dto.notes ?? null,
+        cbu: dto.cbu ?? null,
+        alias: dto.alias ?? null,
       },
     });
   }
@@ -79,18 +166,36 @@ export class PayrollService {
       hourlyRate?: number;
       isActive?: boolean;
       notes?: string | null;
+      cbu?: string | null;
+      alias?: string | null;
     } = {};
     if (dto.name !== undefined) data.name = dto.name;
     if (dto.hourlyRate !== undefined) data.hourlyRate = dto.hourlyRate;
     if (dto.isActive !== undefined) data.isActive = dto.isActive;
     if (dto.notes !== undefined) data.notes = dto.notes;
+    if (dto.cbu !== undefined) data.cbu = dto.cbu;
+    if (dto.alias !== undefined) data.alias = dto.alias;
 
     return this.prisma.domesticEmployee.update({ where: { id: employeeId }, data });
   }
 
   async deleteEmployee(circleId: string, employeeId: string) {
     await this.assertEmployee(circleId, employeeId);
-    await this.prisma.domesticEmployee.delete({ where: { id: employeeId } });
+    // Cascade removes the employee's payments; delete their mirrored expense
+    // transactions first so they don't linger in total expenses.
+    const payments = await this.prisma.domesticPayment.findMany({
+      where: { employeeId },
+      select: { transactionId: true },
+    });
+    const transactionIds = payments
+      .map((p) => p.transactionId)
+      .filter((id): id is string => !!id);
+    await this.prisma.$transaction(async (tx) => {
+      if (transactionIds.length > 0) {
+        await tx.transaction.deleteMany({ where: { id: { in: transactionIds } } });
+      }
+      await tx.domesticEmployee.delete({ where: { id: employeeId } });
+    });
     return { success: true };
   }
 
@@ -209,22 +314,47 @@ export class PayrollService {
     };
   }
 
-  async createPayment(circleId: string, dto: CreatePaymentDto) {
+  async createPayment(circleId: string, userId: string, dto: CreatePaymentDto) {
     await this.assertEmployee(circleId, dto.employeeId);
     if (dto.fundingSourceId != null) {
       await this.assertFundingSource(circleId, dto.fundingSourceId);
     }
 
-    return this.prisma.domesticPayment.create({
-      data: {
-        groupId: circleId,
+    return this.recordPayment(
+      circleId,
+      userId,
+      {
         employeeId: dto.employeeId,
         date: new Date(dto.date),
         amount: dto.amount,
         fundingSourceId: dto.fundingSourceId ?? null,
         note: dto.note ?? null,
       },
-    });
+      'manual',
+    );
+  }
+
+  /**
+   * Used by the WhatsApp ingestion flow: records a payroll payment from a bank
+   * transfer (already matched to an employee) plus its mirrored expense.
+   */
+  async createPaymentFromTransfer(
+    circleId: string,
+    userId: string,
+    data: { employeeId: string; date: Date; amount: number; note?: string | null },
+  ) {
+    return this.recordPayment(
+      circleId,
+      userId,
+      {
+        employeeId: data.employeeId,
+        date: data.date,
+        amount: data.amount,
+        fundingSourceId: null,
+        note: data.note ?? null,
+      },
+      'whatsapp',
+    );
   }
 
   async updatePayment(circleId: string, paymentId: string, dto: UpdatePaymentDto) {
@@ -254,7 +384,18 @@ export class PayrollService {
     }
     if (dto.note !== undefined) data.note = dto.note;
 
-    return this.prisma.domesticPayment.update({ where: { id: paymentId }, data });
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.domesticPayment.update({ where: { id: paymentId }, data });
+      if (payment.transactionId) {
+        const txData: { amount?: number; transactionDate?: Date } = {};
+        if (dto.amount !== undefined) txData.amount = dto.amount;
+        if (dto.date !== undefined) txData.transactionDate = new Date(dto.date);
+        if (Object.keys(txData).length > 0) {
+          await tx.transaction.update({ where: { id: payment.transactionId }, data: txData });
+        }
+      }
+      return updated;
+    });
   }
 
   async deletePayment(circleId: string, paymentId: string) {
@@ -267,7 +408,12 @@ export class PayrollService {
         message: 'Payment not found',
       });
     }
-    await this.prisma.domesticPayment.delete({ where: { id: paymentId } });
+    await this.prisma.$transaction(async (tx) => {
+      if (payment.transactionId) {
+        await tx.transaction.deleteMany({ where: { id: payment.transactionId } });
+      }
+      await tx.domesticPayment.delete({ where: { id: paymentId } });
+    });
     return { success: true };
   }
 

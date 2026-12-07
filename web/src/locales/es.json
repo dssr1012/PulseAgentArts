@@ -93,6 +93,9 @@
     "yourGroups": "Tus grupos de WhatsApp",
     "noGroups": "No se encontraron grupos. Creá un grupo en WhatsApp primero.",
     "loadingGroups": "Cargando grupos...",
+    "searchGroups": "Buscar grupos...",
+    "clearSearch": "Limpiar búsqueda",
+    "noGroupsMatch": "Ningún grupo coincide con tu búsqueda.",
     "messageFormat": "Formato de mensaje:",
     "connectWhatsapp": "Conectar WhatsApp",
     "waitingScan": "Esperando escaneo...",
@@ -401,7 +404,11 @@
     "loadFailed": "Error al cargar el ciclo de tarjetas",
     "saveFailed": "Error al guardar el ciclo",
     "noCards": "No hay tarjetas de crédito. Creá una tarjeta primero.",
-    "total": "Total"
+    "total": "Total",
+    "projectedBalance": "Saldo proy.",
+    "actual": "Real",
+    "projected": "Proy.",
+    "interestAutoHint": "Interés automático (TNA/12) — escribí para reemplazar"
   },
   "debts": {
     "title": "Deudas",
@@ -496,6 +503,10 @@
     "noSource": "Sin origen",
     "addEmployee": "Nuevo empleado",
     "employeeName": "Nombre",
+    "cbu": "CBU",
+    "alias": "Alias",
+    "cbuPlaceholder": "CBU/CVU destino",
+    "aliasPlaceholder": "Alias destino",
     "logHours": "Cargar horas",
     "addPayment": "Registrar pago",
     "noEmployees": "No hay empleados domésticos. Agregá el primero para llevar el control de horas y pagos.",

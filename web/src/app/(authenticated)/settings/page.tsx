@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { apiClient } from '@/lib/api';
@@ -20,6 +20,8 @@ import {
   Moon,
   Sun,
   Globe,
+  Search,
+  X,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useTheme } from 'next-themes';
@@ -42,7 +44,19 @@ export default function SettingsPage() {
   const [waLoading, setWaLoading] = useState(false);
   const [waGroups, setWaGroups] = useState<{ id: string; name: string; isExpenseGroup: boolean }[]>([]);
   const [waGroupsLoading, setWaGroupsLoading] = useState(false);
+  const [waGroupSearch, setWaGroupSearch] = useState('');
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const filteredWaGroups = useMemo(() => {
+    const normalize = (value: string) =>
+      value
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+    const query = normalize(waGroupSearch.trim());
+    if (!query) return waGroups;
+    return waGroups.filter((group) => normalize(group.name).includes(query));
+  }, [waGroups, waGroupSearch]);
 
   const fetchWaStatus = useCallback(async () => {
     try {
@@ -316,13 +330,43 @@ export default function SettingsPage() {
                   </button>
                 </div>
 
+                {waGroups.length > 0 && (
+                  <div className="px-3 py-2 border-b border-gray-200 bg-white">
+                    <div className="relative">
+                      <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+                      <input
+                        type="text"
+                        value={waGroupSearch}
+                        onChange={(e) => setWaGroupSearch(e.target.value)}
+                        placeholder={t('settings.searchGroups')}
+                        aria-label={t('settings.searchGroups')}
+                        className="w-full rounded-md border border-gray-300 bg-white pl-8 pr-8 py-1.5 text-sm text-gray-900 placeholder-gray-400 focus:border-pulse-blue-500 focus:outline-none focus:ring-1 focus:ring-pulse-blue-500"
+                      />
+                      {waGroupSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setWaGroupSearch('')}
+                          aria-label={t('settings.clearSearch')}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {waGroups.length === 0 ? (
                   <div className="px-4 py-6 text-center text-sm text-gray-500">
                     {waGroupsLoading ? t('settings.loadingGroups') : t('settings.noGroups')}
                   </div>
+                ) : filteredWaGroups.length === 0 ? (
+                  <div className="px-4 py-6 text-center text-sm text-gray-500">
+                    {t('settings.noGroupsMatch')}
+                  </div>
                 ) : (
                   <ul className="divide-y divide-gray-100 max-h-64 overflow-y-auto">
-                    {waGroups.map((g) => (
+                    {filteredWaGroups.map((g) => (
                       <li key={g.id} className="flex items-center justify-between px-4 py-3">
                         <div className="flex items-center gap-3 min-w-0">
                           <div className="h-8 w-8 rounded-lg bg-green-100 flex items-center justify-center shrink-0">

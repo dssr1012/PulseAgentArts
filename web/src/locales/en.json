@@ -93,6 +93,9 @@
     "yourGroups": "Your WhatsApp Groups",
     "noGroups": "No groups found. Create a group in WhatsApp first.",
     "loadingGroups": "Loading groups...",
+    "searchGroups": "Search groups...",
+    "clearSearch": "Clear search",
+    "noGroupsMatch": "No groups match your search.",
     "messageFormat": "Message format:",
     "connectWhatsapp": "Connect WhatsApp",
     "waitingScan": "Waiting for scan...",
@@ -401,7 +404,11 @@
     "loadFailed": "Failed to load card cycle",
     "saveFailed": "Failed to save card cycle",
     "noCards": "No credit cards yet. Create a card first.",
-    "total": "Total"
+    "total": "Total",
+    "projectedBalance": "Proj. balance",
+    "actual": "Actual",
+    "projected": "Proj.",
+    "interestAutoHint": "Auto interest (TNA/12) — type to override"
   },
   "debts": {
     "title": "Debts",
@@ -496,6 +503,10 @@
     "noSource": "No source",
     "addEmployee": "New employee",
     "employeeName": "Name",
+    "cbu": "CBU",
+    "alias": "Alias",
+    "cbuPlaceholder": "Destination CBU/CVU",
+    "aliasPlaceholder": "Destination alias",
     "logHours": "Log hours",
     "addPayment": "Record payment",
     "noEmployees": "No domestic employees yet. Add the first one to track hours and payments.",

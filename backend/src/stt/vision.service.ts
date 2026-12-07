@@ -51,7 +51,7 @@ export class VisionService {
       const base64Image = imageBuffer.toString("base64");
       const dataUrl = `data:${mimeType};base64,${base64Image}`;
 
-      const systemPrompt = `You are a financial receipt parser. Extract expense information from the receipt/invoice image and return it as JSON.
+      const systemPrompt = `You are a financial receipt parser. Extract expense information from the receipt/invoice image and return it as JSON. The image may also be a bank/wire transfer receipt.
 
 Rules:
 - Amount: extract the TOTAL amount from the receipt (Argentine format: dot = thousands, comma = decimal, e.g. "1.234,56" = 1234.56)
@@ -62,10 +62,14 @@ Rules:
 - PaymentMethod: "card" if receipt shows tarjeta/credito/debito, "cash" if efectivo/contado
 - CardIdentifier: the card's last 4 digits if visible on the receipt
 - TransactionDate: ISO date string if date is visible (DD/MM/YYYY or DD/MM/YY format), null if not
+- IsBankTransfer: true ONLY if this is a bank/wire transfer receipt (mentions "transferencia", CBU/CVU, alias, cuenta destino, importe transferido). Otherwise false
+- DestinationCbu: if IsBankTransfer, the destination CBU/CVU as digits only (strip spaces/dashes), else ""
+- DestinationAlias: if IsBankTransfer, the destination alias if present, else ""
+- BeneficiaryName: if IsBankTransfer, the destination holder/beneficiary name if present, else ""
 - Confidence: 0-1 how confident you are in the extraction
 
 Return ONLY valid JSON, no markdown:
-{"amount": 0, "currency": "ARS", "category": "", "description": "", "merchantName": "", "paymentMethod": "cash", "cardIdentifier": "", "transactionDate": null, "confidence": 0.9}`;
+{"amount": 0, "currency": "ARS", "category": "", "description": "", "merchantName": "", "paymentMethod": "cash", "cardIdentifier": "", "transactionDate": null, "isBankTransfer": false, "destinationCbu": "", "destinationAlias": "", "beneficiaryName": "", "confidence": 0.9}`;
 
       const captionContext = caption.trim() ? `\n\nUser caption (use this to override image data if conflicting, e.g. payment method, card): "${caption.trim()}"` : '';
       const userPrompt = `Available cards: ${JSON.stringify(availableCards)}${captionContext}\n\nExtract the expense data from this receipt image.`;
@@ -112,6 +116,10 @@ Return ONLY valid JSON, no markdown:
         paymentMethod: parsed.paymentMethod || "cash",
         cardIdentifier: parsed.cardIdentifier || undefined,
         transactionDate: this.parseDate(parsed.transactionDate),
+        isBankTransfer: parsed.isBankTransfer === true,
+        destinationCbu: parsed.destinationCbu || undefined,
+        destinationAlias: parsed.destinationAlias || undefined,
+        beneficiaryName: parsed.beneficiaryName || undefined,
         confidence: parseFloat(parsed.confidence) || 0,
       };
     } catch (err) {

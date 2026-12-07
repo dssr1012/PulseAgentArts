@@ -26,6 +26,18 @@ export class CreateEmployeeDto {
   @IsString()
   @MaxLength(500)
   notes?: string | null;
+
+  @ApiPropertyOptional({ description: 'Destination CBU/CVU for bank transfers' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  cbu?: string | null;
+
+  @ApiPropertyOptional({ description: 'Destination alias for bank transfers' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  alias?: string | null;
 }
 
 export class UpdateEmployeeDto {
@@ -51,6 +63,18 @@ export class UpdateEmployeeDto {
   @IsString()
   @MaxLength(500)
   notes?: string | null;
+
+  @ApiPropertyOptional({ description: 'Destination CBU/CVU (null clears)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  cbu?: string | null;
+
+  @ApiPropertyOptional({ description: 'Destination alias (null clears)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  alias?: string | null;
 }
 
 export class CreateWorkLogDto {

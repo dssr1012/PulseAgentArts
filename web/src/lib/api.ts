@@ -735,14 +735,14 @@ class ApiClient {
     return response.data as DomesticEmployeesResponse;
   }
 
-  async createPayrollEmployee(data: { name: string; hourly_rate: number; notes?: string | null }) {
+  async createPayrollEmployee(data: { name: string; hourly_rate: number; notes?: string | null; cbu?: string | null; alias?: string | null }) {
     const response = await this.client.post('/payroll/employees', data);
     return response.data;
   }
 
   async updatePayrollEmployee(
     id: string,
-    data: { name?: string; hourly_rate?: number; is_active?: boolean; notes?: string | null },
+    data: { name?: string; hourly_rate?: number; is_active?: boolean; notes?: string | null; cbu?: string | null; alias?: string | null },
   ) {
     const response = await this.client.patch(`/payroll/employees/${id}`, data);
     return response.data;

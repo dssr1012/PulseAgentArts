@@ -305,7 +305,7 @@ export default function TransactionsPage() {
               </thead>
               <tbody className="divide-y divide-gray-50">
                 {transactions.map((txn) => (
-                  <tr key={txn.id} className={cn('transition-colors', txn.confirmation_status === 'pending_confirmation' ? 'bg-amber-50 hover:bg-amber-100' : 'hover:bg-gray-50')}>
+                  <tr key={txn.id} className={cn('transition-colors', txn.confirmation_status === 'pending_confirmation' ? 'bg-amber-50 hover:bg-amber-100 dark:bg-amber-950 dark:hover:bg-amber-900' : 'hover:bg-gray-50')}>
                     <td className="px-4 py-3 text-sm text-gray-600">{formatDate(txn.transaction_date)}</td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
@@ -358,7 +358,7 @@ export default function TransactionsPage() {
                           className={cn(
                             'p-1.5 rounded-md transition-colors',
                             txn.confirmation_status === 'pending_confirmation'
-                              ? 'text-amber-500 hover:text-amber-600 hover:bg-amber-100'
+                              ? 'text-amber-500 hover:text-amber-600 hover:bg-amber-100 dark:hover:bg-amber-900'
                               : 'text-gray-400 hover:text-pulse-blue-500 hover:bg-pulse-blue-50'
                           )}
                           aria-label="Edit transaction"
@@ -383,7 +383,7 @@ export default function TransactionsPage() {
           {/* Mobile list */}
           <div className="md:hidden space-y-3">
             {transactions.map((txn) => (
-              <div key={txn.id} className={cn('card p-4', txn.confirmation_status === 'pending_confirmation' && 'border-amber-300 bg-amber-50')}>
+              <div key={txn.id} className={cn('card p-4', txn.confirmation_status === 'pending_confirmation' && 'border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950')}>
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <div className={cn('h-10 w-10 rounded-full flex items-center justify-center', txn.confirmation_status === 'pending_confirmation' ? 'bg-amber-100' : txn.type === 'expense' ? 'bg-pulse-red-100' : 'bg-pulse-emerald-100')}>
@@ -397,7 +397,7 @@ export default function TransactionsPage() {
                       </p>
                       <p className="text-xs text-gray-500">{txn.category_name} • {formatDate(txn.transaction_date)} • {txn.payment_method === 'card' && txn.card ? `${txn.card.card_mode === 'credit' ? t('common.credit') : t('common.debit')} ${txn.card.bank_name} •••• ${txn.card.last_four_digits}` : t('common.cash')}</p>
                       {txn.confirmation_status === 'pending_confirmation' && (
-                        <span className="inline-flex items-center gap-1 mt-1 text-xs font-medium text-amber-700">
+                        <span className="inline-flex items-center gap-1 mt-1 text-xs font-medium text-amber-700 dark:text-amber-300">
                           <AlertCircle className="h-3 w-3" />
                           {t('transactions.pendingReviewEdit')}
                         </span>

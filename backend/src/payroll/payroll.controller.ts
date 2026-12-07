@@ -126,9 +126,10 @@ export class PayrollController {
   @ApiOperation({ summary: 'Record a payment to an employee' })
   async createPayment(
     @CurrentUser('circleId') circleId: string,
+    @CurrentUser('id') userId: string,
     @Body() dto: CreatePaymentDto,
   ) {
-    return this.payrollService.createPayment(circleId, dto);
+    return this.payrollService.createPayment(circleId, userId, dto);
   }
 
   @Patch('payments/:id')

@@ -40,6 +40,11 @@ export interface ParsedExpenseFromLlm {
   paymentMethod?: 'cash' | 'card';
   cardIdentifier?: string;
   transactionDate?: string;
+  // Bank transfer receipt fields (used for payroll payments)
+  isBankTransfer?: boolean;
+  destinationCbu?: string;
+  destinationAlias?: string;
+  beneficiaryName?: string;
   confidence: number;
 }
 

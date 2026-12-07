@@ -119,31 +119,64 @@ export class CardCycleService {
       }
     }
 
+    const now = new Date();
+    const currentYear = now.getUTCFullYear();
+    const currentMonth = now.getUTCMonth() + 1;
+
     return {
       year,
       cards: cards.map((card) => {
+        const rate = card.financingRate != null ? Number(card.financingRate) : null;
         const openingBalance = openingMap.get(card.id) ?? 0;
         let balance = openingBalance;
+        let projectedBalance = openingBalance;
         const months = Array.from({ length: 12 }, (_, i) => {
           const month = i + 1;
           const key = `${card.id}-${month}`;
           const plan = planMap.get(key);
           const consumption = consumeMap.get(key) ?? 0;
           const realPayment = payMap.get(key) ?? 0;
-          const interest = plan?.interest != null ? Number(plan.interest) : null;
+          const manualInterest = plan?.interest != null ? Number(plan.interest) : null;
           const plannedPayment = plan?.plannedPayment != null ? Number(plan.plannedPayment) : null;
           const statement = statementMap.get(key);
-          balance = balance + consumption + (interest ?? 0) - realPayment;
+
+          // Actual = months up to the current month of the current year.
+          const isActual = year < currentYear || (year === currentYear && month <= currentMonth);
+
+          // Auto interest = annual TNA / 12 on the balance carried into the month.
+          // A manual (statement) interest always wins; auto only fills empty months.
+          const carried = balance;
+          const autoInterest =
+            manualInterest === null && rate != null && rate > 0 && carried > 0
+              ? Math.round(((carried * (rate / 100)) / 12) * 100) / 100
+              : null;
+          const effectiveInterest = manualInterest !== null ? manualInterest : autoInterest;
+          const interestSource =
+            manualInterest !== null ? 'manual' : autoInterest !== null ? 'auto' : null;
+
+          balance = carried + consumption + (effectiveInterest ?? 0) - realPayment;
+
+          // Projected balance uses the same math, but future months use the
+          // PLANNED payment instead of the (zero) real payment.
+          const projectedPayment = isActual ? realPayment : plannedPayment ?? 0;
+          projectedBalance =
+            projectedBalance + consumption + (effectiveInterest ?? 0) - projectedPayment;
+
           return {
             month,
             consumption,
-            interest,
+            interest: effectiveInterest,
+            manualInterest,
+            autoInterest,
+            interestSource,
             minPayment: statement?.minPayment ?? null,
             statementCloseDate: statement?.closeDate ?? null,
             statementDueDate: statement?.dueDate ?? null,
             plannedPayment,
             realPayment,
             balance,
+            projectedBalance,
+            isActual,
           };
         });
         return {
@@ -156,6 +189,7 @@ export class CardCycleService {
             plannedPayment: months.reduce((s, m) => s + (m.plannedPayment ?? 0), 0),
             realPayment: months.reduce((s, m) => s + m.realPayment, 0),
             endBalance: balance,
+            endProjectedBalance: projectedBalance,
           },
         };
       }),

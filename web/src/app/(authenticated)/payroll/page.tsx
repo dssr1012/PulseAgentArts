@@ -33,8 +33,12 @@ export default function PayrollPage() {
   const [showAdd, setShowAdd] = useState(false);
   const [newName, setNewName] = useState('');
   const [newRate, setNewRate] = useState('');
+  const [newCbu, setNewCbu] = useState('');
+  const [newAlias, setNewAlias] = useState('');
   const [nameDrafts, setNameDrafts] = useState<Record<string, string>>({});
   const [rateDrafts, setRateDrafts] = useState<Record<string, string>>({});
+  const [cbuDrafts, setCbuDrafts] = useState<Record<string, string>>({});
+  const [aliasDrafts, setAliasDrafts] = useState<Record<string, string>>({});
   const [logForms, setLogForms] = useState<
     Record<string, { date: string; hours: string; note: string }>
   >({});
@@ -87,11 +91,11 @@ export default function PayrollPage() {
           apiClient.getPayrollPayments(y),
           apiClient.getFundingSources(y),
         ]);
-        setEmployees(empData.employees);
+        setEmployees(empData.employees ?? []);
         setReport(reportData);
-        setWorkLogs(logData.workLogs);
-        setPayments(payData.payments);
-        setSources(sourceData.sources.filter((s) => !s.is_archived));
+        setWorkLogs(logData.work_logs ?? []);
+        setPayments(payData.payments ?? []);
+        setSources((sourceData.sources ?? []).filter((s) => !s.is_archived));
       } catch {
         addToast('error', t('payroll.loadFailed'));
       } finally {
@@ -111,9 +115,16 @@ export default function PayrollPage() {
     if (!name || isNaN(rate) || rate <= 0) return;
     setIsSaving(true);
     try {
-      await apiClient.createPayrollEmployee({ name, hourly_rate: rate });
+      await apiClient.createPayrollEmployee({
+        name,
+        hourly_rate: rate,
+        cbu: newCbu.trim() || null,
+        alias: newAlias.trim() || null,
+      });
       setNewName('');
       setNewRate('');
+      setNewCbu('');
+      setNewAlias('');
       setShowAdd(false);
       await fetchAll(year, false);
     } catch {
@@ -125,9 +136,27 @@ export default function PayrollPage() {
 
   const commitEmployeeField = async (
     employee: DomesticEmployee,
-    field: 'name' | 'hourly_rate',
+    field: 'name' | 'hourly_rate' | 'cbu' | 'alias',
     raw: string
   ) => {
+    if (field === 'cbu' || field === 'alias') {
+      const value = raw.trim();
+      const current = (field === 'cbu' ? employee.cbu : employee.alias) ?? '';
+      if (value === current) return;
+      setIsSaving(true);
+      try {
+        await apiClient.updatePayrollEmployee(
+          employee.id,
+          field === 'cbu' ? { cbu: value || null } : { alias: value || null }
+        );
+        await fetchAll(year, false);
+      } catch {
+        addToast('error', t('payroll.saveFailed'));
+      } finally {
+        setIsSaving(false);
+      }
+      return;
+    }
     if (field === 'name') {
       const name = raw.trim();
       if (!name || name === employee.name) return;
@@ -326,6 +355,45 @@ export default function PayrollPage() {
           >
             <Trash2 className="h-4 w-4" />
           </button>
+        </div>
+
+        <div className="flex items-center gap-4 flex-wrap mb-4">
+          <label className="flex items-center gap-1 text-xs text-gray-500">
+            {t('payroll.cbu')}
+            <input
+              type="text"
+              inputMode="numeric"
+              value={cbuDrafts[employee.id] ?? employee.cbu ?? ''}
+              disabled={isSaving}
+              onChange={(e) =>
+                setCbuDrafts((prev) => ({
+                  ...prev,
+                  [employee.id]: e.target.value.replace(/[^0-9]/g, ''),
+                }))
+              }
+              onBlur={() =>
+                commitEmployeeField(employee, 'cbu', cbuDrafts[employee.id] ?? employee.cbu ?? '')
+              }
+              placeholder={t('payroll.cbuPlaceholder')}
+              className="w-56 rounded-md border border-transparent hover:border-gray-200 focus:border-pulse-blue-500 focus:outline-none px-1.5 py-1 text-sm"
+            />
+          </label>
+          <label className="flex items-center gap-1 text-xs text-gray-500">
+            {t('payroll.alias')}
+            <input
+              type="text"
+              value={aliasDrafts[employee.id] ?? employee.alias ?? ''}
+              disabled={isSaving}
+              onChange={(e) =>
+                setAliasDrafts((prev) => ({ ...prev, [employee.id]: e.target.value }))
+              }
+              onBlur={() =>
+                commitEmployeeField(employee, 'alias', aliasDrafts[employee.id] ?? employee.alias ?? '')
+              }
+              placeholder={t('payroll.aliasPlaceholder')}
+              className="w-40 rounded-md border border-transparent hover:border-gray-200 focus:border-pulse-blue-500 focus:outline-none px-1.5 py-1 text-sm"
+            />
+          </label>
         </div>
 
         {empReport && (
@@ -701,6 +769,25 @@ export default function PayrollPage() {
               value={newRate}
               onChange={(e) => setNewRate(e.target.value.replace(/[^0-9.]/g, ''))}
               className="input w-full text-right"
+            />
+          </div>
+          <div className="flex-1 min-w-[180px]">
+            <label className="block text-xs text-gray-500 mb-1">{t('payroll.cbu')}</label>
+            <input
+              type="text"
+              inputMode="numeric"
+              value={newCbu}
+              onChange={(e) => setNewCbu(e.target.value.replace(/[^0-9]/g, ''))}
+              className="input w-full"
+            />
+          </div>
+          <div className="w-40">
+            <label className="block text-xs text-gray-500 mb-1">{t('payroll.alias')}</label>
+            <input
+              type="text"
+              value={newAlias}
+              onChange={(e) => setNewAlias(e.target.value)}
+              className="input w-full"
             />
           </div>
           <button

@@ -5,7 +5,7 @@ import { useToast } from '@/contexts/ToastContext';
 import { useTranslation } from '@/i18n';
 import { apiClient } from '@/lib/api';
 import { formatCurrency, cn } from '@/lib/utils';
-import type { CardCycleCardEntry, CardCycleResponse } from '@/types';
+import type { CardCycleCardEntry, CardCycleMonth, CardCycleResponse } from '@/types';
 import { Loader2, Repeat, CreditCard } from 'lucide-react';
 
 const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
@@ -94,7 +94,9 @@ export default function CardCyclePage() {
     const parsed = raw === '' ? null : parseFloat(raw);
     if (parsed !== null && (isNaN(parsed) || parsed < 0)) return;
     const mm = findMonth(cardId, month);
-    const current = mm ? (field === 'interest' ? mm.interest : mm.planned_payment) : null;
+    // Compare against the MANUAL value: an auto-computed interest is not stored,
+    // so leaving the cell untouched must not persist anything.
+    const current = mm ? (field === 'interest' ? mm.manual_interest : mm.planned_payment) : null;
     if (
       (parsed === null && (current === null || current === undefined)) ||
       (parsed !== null && current != null && parsed === current)
@@ -115,7 +117,7 @@ export default function CardCyclePage() {
   const cellInput = (
     cardId: string,
     month: number,
-    field: 'interest' | 'planned_payment',
+    field: 'planned_payment',
     value: number | null,
   ) => {
     const key = `${cardId}-${month}-${field}`;
@@ -131,7 +133,37 @@ export default function CardCyclePage() {
         }
         onBlur={() => commitCell(cardId, month, field)}
         placeholder="—"
-        className="w-[86px] text-right text-sm rounded-md border border-transparent hover:border-gray-200 focus:border-pulse-blue-500 focus:outline-none px-1.5 py-1 transition-colors"
+        className={cn(
+          'w-[86px] text-right text-sm rounded-md border border-transparent px-1.5 py-1 transition-colors',
+          'hover:border-gray-200 focus:border-pulse-blue-500 focus:outline-none'
+        )}
+      />
+    );
+  };
+
+  const interestInput = (cardId: string, month: number, mm: CardCycleMonth) => {
+    const key = `${cardId}-${month}-interest`;
+    const manual = mm.manual_interest;
+    const auto = mm.auto_interest;
+    const display = drafts[key] ?? (manual != null ? String(manual) : '');
+    const showAutoHint = manual == null && auto != null;
+    return (
+      <input
+        type="text"
+        inputMode="decimal"
+        value={display}
+        disabled={isSaving}
+        onChange={(e) =>
+          setDrafts((prev) => ({ ...prev, [key]: e.target.value.replace(/[^0-9.]/g, '') }))
+        }
+        onBlur={() => commitCell(cardId, month, 'interest')}
+        placeholder={showAutoHint ? formatCurrency(auto, currency) : '—'}
+        title={mm.interest_source === 'auto' ? t('cardCycle.interestAutoHint') : undefined}
+        className={cn(
+          'w-[96px] text-right text-sm rounded-md border border-transparent px-1.5 py-1 transition-colors',
+          'hover:border-gray-200 focus:border-pulse-blue-500 focus:outline-none',
+          showAutoHint && 'italic placeholder:text-amber-500'
+        )}
       />
     );
   };
@@ -175,6 +207,9 @@ export default function CardCyclePage() {
                 <th className="px-2 py-2 text-right font-semibold text-gray-700">{t('cardCycle.plannedPayment')}</th>
                 <th className="px-2 py-2 text-right font-semibold text-gray-700">{t('cardCycle.realPayment')}</th>
                 <th className="px-3 py-2 text-right font-semibold text-gray-700">{t('cardCycle.balance')}</th>
+                <th className="px-3 py-2 text-right font-semibold text-gray-700">
+                  {t('cardCycle.projectedBalance')}
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -188,16 +223,27 @@ export default function CardCyclePage() {
                   mm.real_payment > 0;
                 return (
                   <tr key={mm.month} className={cn('border-b border-gray-100', !hasActivity && 'text-gray-300')}>
-                    <td className="px-3 py-1.5 font-medium text-gray-900 whitespace-nowrap">{label}</td>
+                    <td className="px-3 py-1.5 font-medium text-gray-900 whitespace-nowrap">
+                      <span>{label}</span>
+                      <span
+                        className={cn(
+                          'ml-1.5 rounded px-1 py-0.5 align-middle text-[10px] font-semibold',
+                          mm.is_actual ? 'bg-emerald-50 text-emerald-600' : 'bg-amber-50 text-amber-600'
+                        )}
+                      >
+                        {mm.is_actual ? t('cardCycle.actual') : t('cardCycle.projected')}
+                      </span>
+                    </td>
                     <td className="px-2 py-1.5 text-right whitespace-nowrap">
                       {mm.consumption > 0 ? formatCurrency(mm.consumption, currency) : '—'}
                     </td>
-                    <td className="px-2 py-1 text-right">{cellInput(card.id, mm.month, 'interest', mm.interest)}</td>
+                    <td className="px-2 py-1 text-right">{interestInput(card.id, mm.month, mm)}</td>
                     <td
                       className="px-2 py-1.5 text-right whitespace-nowrap"
                       title={
                         mm.statement_close_date
-                          ? `${t('cardCycle.closing')}: ${mm.statement_close_date.slice(0, 10)} · ${t('cardCycle.due')}: ${mm.statement_due_date?.slice(0, 10)}`
+                          ? `${t('cardCycle.closing')}: ${mm.statement_close_date.slice(0, 10)} · ` +
+                            `${t('cardCycle.due')}: ${mm.statement_due_date?.slice(0, 10)}`
                           : undefined
                       }
                     >
@@ -220,6 +266,18 @@ export default function CardCyclePage() {
                       )}
                     >
                       {hasActivity || mm.balance !== 0 ? formatCurrency(mm.balance, currency) : '—'}
+                    </td>
+                    <td
+                      className={cn(
+                        'px-3 py-1.5 text-right whitespace-nowrap',
+                        mm.is_actual ? 'text-gray-400' : 'font-semibold',
+                        (hasActivity || mm.projected_balance !== 0) &&
+                          (mm.projected_balance > 0 ? 'text-amber-600' : 'text-emerald-600')
+                      )}
+                    >
+                      {hasActivity || mm.projected_balance !== 0
+                        ? formatCurrency(mm.projected_balance, currency)
+                        : '—'}
                     </td>
                   </tr>
                 );
@@ -246,6 +304,14 @@ export default function CardCyclePage() {
                   )}
                 >
                   {formatCurrency(totals.end_balance, currency)}
+                </td>
+                <td
+                  className={cn(
+                    'px-3 py-2 text-right whitespace-nowrap',
+                    totals.end_projected_balance > 0 ? 'text-amber-600' : 'text-emerald-600'
+                  )}
+                >
+                  {formatCurrency(totals.end_projected_balance, currency)}
                 </td>
               </tr>
             </tbody>
