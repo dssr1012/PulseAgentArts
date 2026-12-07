@@ -5,14 +5,16 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-export function formatCurrency(amount: number, currency: string): string {
+export function formatCurrency(amount: number | string, currency: string): string {
   const localeMap: Record<string, string> = {
     ARS: 'es-AR',
     USD: 'en-US',
     EUR: 'de-DE',
   };
   const c = localeMap[currency ?? ''] ? currency : 'ARS';
-  const amt = typeof amount === 'number' && !isNaN(amount) ? amount : 0;
+  // Accept numeric strings too (e.g. Prisma Decimal fields arrive as "5000").
+  const numeric = typeof amount === 'number' ? amount : Number(amount);
+  const amt = Number.isFinite(numeric) ? numeric : 0;
   const locale = localeMap[c];
   return new Intl.NumberFormat(locale, {
     style: 'currency',

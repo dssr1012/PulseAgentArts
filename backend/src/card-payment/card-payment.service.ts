@@ -61,7 +61,9 @@ export class CardPaymentService {
     this.logger.log(
       `Card payment created: ${dto.amount} ${dto.currency} for card ${card.bankName} ${card.lastFourDigits}`,
     );
-    return payment;
+    // Prisma Decimal serializes to a JSON string; return a plain number so the
+    // client doesn't render it as 0.00.
+    return { ...payment, amount: Number(payment.amount) };
   }
 
   async listPayments(cardId: string, circleId: string) {
@@ -76,7 +78,7 @@ export class CardPaymentService {
       });
     }
 
-    return this.prisma.cardPayment.findMany({
+    const payments = await this.prisma.cardPayment.findMany({
       where: { cardId },
       orderBy: { paymentDate: "desc" },
       include: {
@@ -84,6 +86,8 @@ export class CardPaymentService {
         user: { select: { id: true, givenName: true } },
       },
     });
+    // Map Decimal amount to a plain number (Decimal would serialize as a string).
+    return payments.map((p) => ({ ...p, amount: Number(p.amount) }));
   }
 
   async getCardBalance(cardId: string, circleId: string) {
