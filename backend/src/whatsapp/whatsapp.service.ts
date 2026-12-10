@@ -38,6 +38,10 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
   private readonly reconnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private static readonly MAX_RECONNECTS_PER_HOUR = 5;
   private static readonly RECONNECT_WINDOW_MS = 60 * 60 * 1000;
+  // Tracks the last media-derived (photo/PDF) transaction per sender so a
+  // follow-up text message can be attached to it as the expense's detail.
+  private readonly lastMediaExpense = new Map<string, { transactionId: string; at: number }>();
+  private static readonly COMMENT_LINK_WINDOW_MS = 3 * 60 * 1000;
 
   constructor(
     private prisma: PrismaService,
@@ -258,6 +262,16 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
       let text = msg.message.conversation || msg.message.extendedTextMessage?.text || '';
       let visionParsed: ParsedExpenseFromLlm | null = null;
 
+      // Sender identity + message kind, and a diagnostic log so we can see
+      // whether a photo/PDF carries a caption or the comment arrives separately.
+      const senderJid = msg.key?.participant || remoteJid;
+      const isMediaMessage = !!(msg.message.imageMessage || msg.message.documentMessage);
+      const incomingCaption = msg.message.imageMessage?.caption || msg.message.documentMessage?.caption || '';
+      this.logger.debug(
+        `WA msg img=${!!msg.message.imageMessage} doc=${!!msg.message.documentMessage} ` +
+        `caption=${JSON.stringify(incomingCaption)} text=${JSON.stringify(text.slice(0, 80))}`,
+      );
+
       // Fetch user and circle info early (needed for text, audio, and image paths)
       const user = await this.prisma.user.findUnique({
         where: { id: userId },
@@ -365,6 +379,10 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
         }
       }
 
+      // Caption/comment the user attached to the photo or PDF. Used below to
+      // augment the transaction detail so the user's note is not lost.
+      const mediaCaption = (imageMsg?.caption || docMsg?.caption || '').trim();
+
       if (!text.trim() && !visionParsed) continue;
 
       // Check if this is a card payment message (e.g. "pague tarjeta visa 50000")
@@ -412,6 +430,7 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
           categoryName: visionParsed.category,
           merchantName: visionParsed.merchantName,
           transactionDate: visionParsed.transactionDate,
+          transactionType: visionParsed.transactionType || 'expense',
         };
         this.logger.log(`Expense from photo: ${parsed.amount} ${parsed.currency} at ${parsed.merchantName || 'unknown merchant'}`);
       } else {
@@ -446,6 +465,7 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
               categoryName: llmParsed.category,
               merchantName: llmParsed.merchantName,
               transactionDate: llmParsed.transactionDate,
+              transactionType: llmParsed.transactionType || 'expense',
             };
             this.logger.log(`LLM parsed expense from WhatsApp: ${parsed.amount} ${parsed.currency} (confidence: ${llmParsed.confidence})`);
           }
@@ -466,7 +486,42 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
       }
       }
 
-      if (!parsed) continue;
+      if (!parsed) {
+        // A plain text message that isn't an expense may be a comment the user
+        // sent right after a photo/PDF. Attach it to that receipt's detail
+        // instead of dropping it.
+        if (!visionParsed && !isMediaMessage && text.trim()) {
+          const linked = await this.tryAppendCommentToRecentMediaExpense(
+            userId,
+            circleId,
+            senderJid,
+            text.trim(),
+          );
+          if (linked) {
+            await this.sendReply(
+              userId,
+              msg.key.remoteJid,
+              `Comentario agregado al último gasto: "${text.trim()}"`,
+            );
+            this.logger.log(`Follow-up comment attached to last media expense: ${text.substring(0, 60)}`);
+          }
+        }
+        continue;
+      }
+
+      // Append the user's WhatsApp caption/comment to the transaction detail so
+      // it is not lost: the auto-detected description stays first, e.g.
+      // "TOLDOS VIOLETA SA — kiosko guarda TOLDOS". Generic placeholders are
+      // replaced by the caption instead of being duplicated.
+      if (mediaCaption) {
+        const base = (parsed.description || '').trim();
+        const genericBases = ['Gasto desde foto', 'Gasto desde comprobante PDF', 'Gasto WhatsApp'];
+        if (!base || genericBases.includes(base)) {
+          parsed.description = mediaCaption;
+        } else if (!base.toLowerCase().includes(mediaCaption.toLowerCase())) {
+          parsed.description = `${base} — ${mediaCaption}`;
+        }
+      }
 
       try {
         const categoryId = await this.resolveCategory(userId, circleId, text, parsed.categoryName);
@@ -474,6 +529,32 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
         const senderName = msg.key?.fromMe
           ? ''
           : (msg.pushName ? `${msg.pushName}: ` : '');
+
+        // Money coming IN (a deposit, incoming transfer, credited salary, etc.)
+        // must be booked as income, never as an expense.
+        if (parsed.transactionType === 'income') {
+          const created = await this.transactionService.createIncome(userId, circleId, {
+            amount: parsed.amount,
+            currency: parsed.currency,
+            categoryId,
+            description: senderName + parsed.description,
+            merchantName: parsed.merchantName,
+            incomeDate: parsed.transactionDate || new Date().toISOString(),
+            paymentMethod: 'cash',
+            source: 'whatsapp' as any,
+            confirmationStatus: 'pending_confirmation',
+          });
+          await this.sendReply(
+            userId,
+            msg.key.remoteJid,
+            `Ingreso cargado: $${parsed.amount} en "${parsed.description}" (pendiente de confirmación)`,
+          );
+          this.logger.log(`Income created via WhatsApp for user ${userId}: ${created.id}`);
+          if (isMediaMessage) {
+            this.rememberMediaExpense(userId, circleId, senderJid, created.id);
+          }
+          continue;
+        }
 
         let paymentMethod: 'cash' | 'card' = parsed.paymentMethod;
         let cardId: string | undefined;
@@ -527,6 +608,9 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
           `Gasto cargado: $${parsed.amount} en "${parsed.description}"${paymentLabel} (pendiente de confirmación)${unmatchedNote}`,
         );
         this.logger.log(`Expense created via WhatsApp for user ${userId}: ${created.id}`);
+        if (isMediaMessage) {
+          this.rememberMediaExpense(userId, circleId, senderJid, created.id);
+        }
       } catch (err) {
         this.logger.error(`Failed to create expense from WhatsApp: ${err.message}`);
       }
@@ -761,6 +845,47 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
     } catch (err) {
       this.logger.error(`Failed to send WhatsApp reply: ${err.message}`);
     }
+  }
+
+  /** Remember the most recent photo/PDF expense so a follow-up text can be
+   *  attached to its detail. */
+  private rememberMediaExpense(userId: string, circleId: string, senderJid: string, transactionId: string): void {
+    this.lastMediaExpense.set(`${userId}:${circleId}:${senderJid}`, { transactionId, at: Date.now() });
+  }
+
+  /** Append a follow-up text comment to the last media expense's description. */
+  private async tryAppendCommentToRecentMediaExpense(
+    userId: string,
+    circleId: string,
+    senderJid: string,
+    comment: string,
+  ): Promise<boolean> {
+    const key = `${userId}:${circleId}:${senderJid}`;
+    const rec = this.lastMediaExpense.get(key);
+    if (!rec) return false;
+    if (Date.now() - rec.at > WhatsappService.COMMENT_LINK_WINDOW_MS) {
+      this.lastMediaExpense.delete(key);
+      return false;
+    }
+    const tx = await this.prisma.transaction.findUnique({
+      where: { id: rec.transactionId },
+      select: { description: true },
+    });
+    if (!tx) {
+      this.lastMediaExpense.delete(key);
+      return false;
+    }
+    const base = (tx.description || '').trim();
+    const alreadyIncluded = base.toLowerCase().includes(comment.toLowerCase());
+    if (!alreadyIncluded) {
+      const newDesc = base ? `${base} — ${comment}` : comment;
+      await this.prisma.transaction.update({
+        where: { id: rec.transactionId },
+        data: { description: newDesc },
+      });
+    }
+    this.lastMediaExpense.delete(key); // consume so we don't append twice
+    return true;
   }
 
   private clearReconnectTimer(userId: string): void {

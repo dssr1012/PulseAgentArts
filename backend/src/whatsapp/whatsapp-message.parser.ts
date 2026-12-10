@@ -9,6 +9,7 @@ export interface ParsedExpenseMessage {
   categoryName?: string;
   merchantName?: string;
   transactionDate?: string;
+  transactionType: 'income' | 'expense';
 }
 
 @Injectable()
@@ -34,17 +35,22 @@ export class WhatsappMessageParser {
     const cleaned = this.stripKeyValues(trimmed);
     const cleanedLower = cleaned.toLowerCase();
 
+    // Money coming IN (a deposit, an incoming transfer, credited salary, etc.)
+    // must not be booked as an expense. Detect the direction up front.
+    const isIncome = this.isIncomeMessage(normalized);
+
     const amount = this.extractAmount(cleanedLower);
     if (amount === null || amount <= 0) return null;
 
-    const description = this.extractDescription(cleaned, amount);
+    const description = this.extractDescription(cleaned, amount, isIncome);
     const currency = this.extractCurrency(cleanedLower);
-    const paymentMethod = this.extractPaymentMethod(cleanedLower);
+    const transactionType: 'income' | 'expense' = isIncome ? 'income' : 'expense';
+    const paymentMethod = transactionType === 'income' ? 'cash' : this.extractPaymentMethod(cleanedLower);
     const cardIdentifier = paymentMethod === 'card'
       ? this.extractCardIdentifier(cleanedLower, amount)
       : undefined;
 
-    return { amount, description, currency, paymentMethod, cardIdentifier, categoryName, merchantName, transactionDate };
+    return { amount, description, currency, paymentMethod, cardIdentifier, categoryName, merchantName, transactionDate, transactionType };
   }
 
   suggestCategory(text: string): string | null {
@@ -58,9 +64,30 @@ export class WhatsappMessageParser {
     return null;
   }
 
+  /**
+   * Heuristic: does the message describe money coming IN (income) rather than
+   * money going out (expense)? Used so deposits, incoming transfers or credited
+   * salary are booked as income instead of expenses.
+   */
+  private isIncomeMessage(normalized: string): boolean {
+    const incomeSignals = [
+      /\bdeposit[eé](?![a-záéíóúüñ])/,        // deposité / deposite
+      /\bdepositaron\b/,
+      /\bingres[eé](?![a-záéíóúüñ])/,         // ingresé / ingrese
+      /\bingresaron\b/,
+      /\bcobr[eé](?![a-záéíóúüñ])/,           // cobré / cobre
+      /\bacreditaci[oó]n\b/,                  // acreditación
+      /\bacreditaron\b/,
+      /\bme\s+(depositaron|transfirieron|pagaron|acreditaron|ingresaron)\b/,
+      /\b(hice|realic[eé]|hago)\s+un\s+dep[oó]sito\b/,
+      /\btransferencia\s+(recibida|a\s+mi\s+favor)\b/,
+    ];
+    return incomeSignals.some((re) => re.test(normalized));
+  }
+
   private extractAmount(text: string): number | null {
     const patterns = [
-      /(?:gaste|gasté|gasto|gastó|gastados|gastadas|spent|spend|paid|pague|pagué|pago|pagó)\s+([\d.,]+)/i,
+      /(?:gaste|gasté|gasto|gastó|gastados|gastadas|spent|spend|paid|pague|pagué|pago|pagó|deposit[eé]|depositaron|ingres[eé]|ingresaron|cobr[eé]|acredit[oó]|acreditaci[oó]n|acreditaron|transfirieron|pagaron)\s+\$?\s*([\d.,]+)/i,
       /([\d.,]+)\s+(?:pesos|ars|usd|dolares|dólares|euros|eur)/i,
       /(?:usd|dolares|dólares|u\$s)\s+([\d.,]+)/i,
       /(?:euros|eur|€)\s+([\d.,]+)/i,
@@ -105,12 +132,14 @@ export class WhatsappMessageParser {
     return isNaN(num) ? null : num;
   }
 
-  private extractDescription(original: string, amount: number): string {
+  private extractDescription(original: string, amount: number, isIncome: boolean): string {
     let desc = original;
 
-    desc = desc.replace(/^(gaste|gasté|gasto|gastó|gastados|gastadas|spent|spend|paid|pague|pagué|pago|pagó)\s+/i, '');
+    desc = desc.replace(/^(gaste|gasté|gasto|gastó|gastados|gastadas|spent|spend|paid|pague|pagué|pago|pagó|deposit[eé]|depositaron|ingres[eé]|ingresaron|cobr[eé]|acredit[oó]|acreditaci[oó]n|acreditaron|transfirieron|pagaron)\s+/i, '');
+    desc = desc.replace(/^me\s+(depositaron|transfirieron|pagaron|acreditaron|ingresaron)\s+/i, '');
     desc = desc.replace(/^(pesos|ars|usd|dolares|dólares|euros|eur|u\$s)\s+/i, '');
-    desc = desc.replace(new RegExp(`^${amount.toString().replace('.', '\\.')}\\s*`), '');
+    desc = desc.replace(/^\$?\s*[\d.,]+\s*/, '');
+    desc = desc.replace(/^(pesos|ars|usd|dolares|dólares|euros|eur|u\$s)(\s+|$)/i, '');
     desc = desc.replace(/^(en|on|for|para|de)\s+/i, '');
     desc = desc.replace(/\s+(pesos|ars|usd|dolares|dólares|euros|eur|u\$s)$/i, '');
     desc = desc.replace(/\s+(pesos|ars|usd|dolares|dólares|euros|eur|u\$s)\s+/i, ' ');
@@ -123,7 +152,7 @@ export class WhatsappMessageParser {
     });
     desc = desc.trim();
 
-    if (!desc) desc = 'Gasto WhatsApp';
+    if (!desc) desc = isIncome ? 'Ingreso WhatsApp' : 'Gasto WhatsApp';
     return desc.charAt(0).toUpperCase() + desc.slice(1);
   }
 

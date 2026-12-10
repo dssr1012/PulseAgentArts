@@ -40,6 +40,9 @@ export interface ParsedExpenseFromLlm {
   paymentMethod?: 'cash' | 'card';
   cardIdentifier?: string;
   transactionDate?: string;
+  // Direction of the money flow. "income" = money coming in (deposit, incoming
+  // transfer, credited salary). Defaults to "expense" when omitted.
+  transactionType?: 'income' | 'expense';
   // Bank transfer receipt fields (used for payroll payments)
   isBankTransfer?: boolean;
   destinationCbu?: string;

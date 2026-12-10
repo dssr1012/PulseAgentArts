@@ -151,6 +151,12 @@ export class CreateIncomeDto {
   @MaxLength(500)
   description?: string;
 
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  merchantName?: string;
+
   @ApiProperty({ example: '2024-01-15' })
   @IsDateString()
   incomeDate: string;
@@ -164,6 +170,16 @@ export class CreateIncomeDto {
   @IsOptional()
   @IsString()
   cardId?: string;
+
+  @ApiPropertyOptional({ enum: ['manual', 'notification_capture', 'mcp', 'whatsapp'], default: 'manual' })
+  @IsOptional()
+  @IsIn(['manual', 'notification_capture', 'mcp', 'whatsapp'])
+  source?: string;
+
+  @ApiPropertyOptional({ enum: ['confirmed', 'pending_confirmation'], default: 'confirmed' })
+  @IsOptional()
+  @IsIn(['confirmed', 'pending_confirmation'])
+  confirmationStatus?: string;
 }
 
 export class ExpenseQueryDto {

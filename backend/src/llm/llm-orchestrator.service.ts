@@ -48,13 +48,14 @@ export class LlmOrchestratorService {
       return null;
     }
 
-    const systemPrompt = `You are a financial expense parser. Extract expense information from the user's message and return it as JSON.
+    const systemPrompt = `You are a financial transaction parser for an Argentine personal-finance tracker. Extract the transaction from the user's message and return it as JSON. Decide the money-flow direction.
 
 Rules:
-- Amount: extract the numerical amount (handle comma as decimal separator, dots as thousands)
+- TransactionType: "income" when the message says the user RECEIVED or DEPOSITED money INTO their account (e.g. "deposité", "depósito", "ingreso", "me depositaron", "me transfirieron", "me pagaron", "cobré", "acreditación", "sueldo acreditado"). Otherwise "expense" (a purchase, payment, bill, or money sent out).
+- Amount: extract the numerical amount. Handle comma as decimal separator and dots as thousands. If the amount is written in words (e.g. "cincuenta mil"), convert it to a number.
 - Currency: ARS (default), USD (if mentions dollars/usd), EUR (if mentions euros)
 - Category: match to one of these exact category names: ${availableCategories.join(', ')}
-- Description: a brief description of what was spent
+- Description: a brief description of the transaction (what was spent, or the source of the income)
 - MerchantName: the store/business name if mentioned
 - PaymentMethod: "card" if mentions tarjeta/credito/debito, "cash" if mentions efectivo/contado
 - CardIdentifier: the card's last 4 digits or tag name if mentioned
@@ -62,7 +63,7 @@ Rules:
 - Confidence: 0-1 how confident you are in the parsing
 
 Return ONLY valid JSON, no markdown:
-{"amount": 0, "currency": "ARS", "category": "", "description": "", "merchantName": "", "paymentMethod": "cash", "cardIdentifier": "", "transactionDate": null, "confidence": 0.9}`;
+{"amount": 0, "currency": "ARS", "transactionType": "expense", "category": "", "description": "", "merchantName": "", "paymentMethod": "cash", "cardIdentifier": "", "transactionDate": null, "confidence": 0.9}`;
 
     const userPrompt = `Available cards: ${JSON.stringify(availableCards)}\n\nMessage to parse: "${text}"`;
 
@@ -86,6 +87,7 @@ Return ONLY valid JSON, no markdown:
         paymentMethod: parsed.paymentMethod || 'cash',
         cardIdentifier: parsed.cardIdentifier || undefined,
         transactionDate: this.normalizeDate(parsed.transactionDate),
+        transactionType: parsed.transactionType === 'income' ? 'income' : 'expense',
         confidence: parseFloat(parsed.confidence) || 0,
       };
     } catch (err) {
