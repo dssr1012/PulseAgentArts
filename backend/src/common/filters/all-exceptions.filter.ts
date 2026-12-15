@@ -45,7 +45,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
     }
 
     const correlationCtx = getCorrelationContext();
-    const traceId = (request.headers['x-trace-id'] as string) || correlationCtx?.trace_id || crypto.randomUUID();
+    // Use the sanitized correlation context — never reflect the raw client header
+    // (prevents log/response injection; PENTEST H-2 / H-3).
+    const traceId = correlationCtx?.trace_id || crypto.randomUUID();
 
     const logData: Record<string, unknown> = {
       event: 'http_exception',
