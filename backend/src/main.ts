@@ -39,6 +39,16 @@ async function bootstrap() {
   app.use(correlationMiddleware);
   app.use(cookieParser());
 
+  // Security headers (defense-in-depth; PENTEST M-1). nginx also adds these.
+  app.use((_req: any, res: any, next: any) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('X-XSS-Protection', '1; mode=block');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');
+    next();
+  });
+
   app.setGlobalPrefix('api/v1');
 
   app.enableVersioning({

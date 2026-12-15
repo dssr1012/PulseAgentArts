@@ -18,7 +18,7 @@ Status snapshot (2026-12-16): `dev` = `origin/dev`. DEV auto-deploys from `origi
 - [x] Model routing: `glm-5.2 -> glm-5.3` (DEV + UAT).
 - [x] WhatsApp multi-circle: dev-only `WHATSAPP_DEFAULT_CIRCLE_ID` (DEV targets OcampoSacristan; UAT unaffected).
 - [x] UAT `pg_dump` backup script + daily cron.
-- [x] Security review run (scoped) — `docs/SECURITY-REVIEW-2026-12-16.md`. **L-2, L-6** and **High block H-1..H-5** addressed (H-1/H-4/H-5 already mitigated; H-2/H-3 fixed). Remaining: Medium (M-1..M-8) + other Low/Info.
+- [x] Security review run (scoped) — `docs/SECURITY-REVIEW-2026-12-16.md`. **L-2, L-6, High H-1..H-5, Medium M-1..M-8** addressed/mitigated. Remaining: Low/Info (L-3/L-4/L-5, I-1..I-4).
 
 ## Working constraints
 - UAT deploys require an explicit user request — never auto-deploy UAT.
