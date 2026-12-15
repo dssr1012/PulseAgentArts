@@ -90,3 +90,4 @@ web/pnpm-workspace.yaml
 web/docker-compose.yml
 web/docker-compose.prod.yml
 .dev-statement-key
+.claude/settings.local.json
