@@ -1,0 +1,90 @@
+# UAT stack — faithful description of the LIVE ad-hoc containers (2026-12-16).
+# Reproduces the real container names, network aliases, external volumes and ports.
+# NOTE: this is meant to make the running stack reproducible. Do NOT `up -d` it
+# against a live stack without a planned cutover (it would recreate the containers).
+# Validate with: docker compose -f docker-compose.uat.yml config
+
+name: pulseagentarts-uat
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: pulseexpends-postgres-sec
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-pulseexpends}
+      POSTGRES_USER: ${POSTGRES_USER:-pulseexpends}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      pulse-net:
+        aliases: [pulseexpends-postgres]
+
+  redis:
+    image: redis:7-alpine
+    container_name: pulseexpends-redis-sec
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}"]
+    volumes:
+      - redisdata:/data
+    networks:
+      pulse-net:
+        aliases: [pulseexpends-redis]
+
+  backend:
+    image: node:22
+    container_name: pulse-backend-sec
+    restart: unless-stopped
+    working_dir: /app
+    command: ["node", "dist/main.js"]
+    env_file:
+      - ./backend/.env
+    environment:
+      NODE_ENV: production
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./backend:/app
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      pulse-net:
+        aliases: [pulse-backend]
+
+  web:
+    image: node:22
+    container_name: pulse-web-sec
+    restart: unless-stopped
+    working_dir: /app
+    command: ["sh", "-c", "cd /app/web && ([ -d node_modules ] || npm install) && npm run dev"]
+    environment:
+      PORT: "3001"
+      HOSTNAME: "0.0.0.0"
+      BACKEND_URL: "http://pulse-backend:3000"
+    ports:
+      - "127.0.0.1:3001:3001"
+    volumes:
+      - uat_src:/app
+    depends_on:
+      - backend
+    networks:
+      pulse-net:
+        aliases: [pulse-web]
+
+volumes:
+  pgdata:
+    external: true
+    name: pulseagentarts_pgdata
+  redisdata:
+    external: true
+    name: pulseagentarts_redisdata
+  uat_src:
+    external: true
+    name: pulseagentarts_uat_src
+
+networks:
+  pulse-net:
+    external: true
+    name: pulseagentarts_default
