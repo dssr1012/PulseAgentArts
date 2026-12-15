@@ -15,12 +15,12 @@ print(ti.get("command","") if isinstance(ti,dict) else "")' 2>/dev/null)"
 
 [ -z "$cmd" ] && exit 0
 
-uat_re='(pulse-backend-sec|pulseexpends-[A-Za-z0-9_-]*-sec|/home/Git/PulseAgentArts)'
+uat_re='(pulse-backend-sec|pulseexpends-[A-Za-z0-9_-]*-sec|/home/Git/PulseAgentArts|deploy-uat\.sh)'
 
 # Destructive operations (only acted upon when a UAT target is also present).
 docker_exec_destr='docker[[:space:]]+exec[^|]*(npm[[:space:]]+(run[[:space:]]+build|install|ci)|prisma|node[[:space:]]+-e|git[[:space:]][^|]*(reset|checkout|clean)|[[:space:]]rm[[:space:]])'
 git_destr='git[[:space:]][^|]*(reset|clean|checkout|push|pull|merge|rebase)'
-other_destr='docker[[:space:]]+(restart|stop|kill|rm|cp|commit|update|run)|npm[[:space:]]+run[[:space:]]+build|(^|[[:space:]])(rm|mv|cp|tee)[[:space:]][^|]*/home/Git/PulseAgentArts|>[[:space:]]*/home/Git/PulseAgentArts'
+other_destr='docker[[:space:]]+(restart|stop|kill|rm|cp|commit|update|run)|npm[[:space:]]+run[[:space:]]+build|(^|[[:space:]])(rm|mv|cp|tee)[[:space:]][^|]*/home/Git/PulseAgentArts|>[[:space:]]*/home/Git/PulseAgentArts|(^|[[:space:]])(bash|sh)[[:space:]][^|]*deploy-uat\.sh'
 destr_re="${docker_exec_destr}|${git_destr}|${other_destr}"
 
 if printf '%s' "$cmd" | grep -Eq "$uat_re" && printf '%s' "$cmd" | grep -Eq "$destr_re"; then
