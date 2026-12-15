@@ -15,6 +15,7 @@ import { ParsedExpenseFromLlm } from '../llm/llm.interface';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as QRCode from 'qrcode';
+import { normalizeMessageContent } from '@whiskeysockets/baileys';
 
 interface WhatsappSession {
   userId: string;
@@ -259,16 +260,22 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
       const remoteJid = msg.key?.remoteJid || '';
       if (!allowedJids.has(remoteJid)) continue;
 
-      let text = msg.message.conversation || msg.message.extendedTextMessage?.text || '';
+      // Unwrap Baileys envelopes (ephemeral / viewOnce / documentWithCaption /
+      // edited, etc.). Media and captioned documents arrive nested inside these
+      // wrappers, so reading msg.message.* directly misses them.
+      const content = normalizeMessageContent(msg.message) || msg.message;
+
+      let text = content.conversation || content.extendedTextMessage?.text || '';
       let visionParsed: ParsedExpenseFromLlm | null = null;
 
       // Sender identity + message kind, and a diagnostic log so we can see
       // whether a photo/PDF carries a caption or the comment arrives separately.
       const senderJid = msg.key?.participant || remoteJid;
-      const isMediaMessage = !!(msg.message.imageMessage || msg.message.documentMessage);
-      const incomingCaption = msg.message.imageMessage?.caption || msg.message.documentMessage?.caption || '';
+      const isMediaMessage = !!(content.imageMessage || content.documentMessage);
+      const incomingCaption = content.imageMessage?.caption || content.documentMessage?.caption || '';
       this.logger.debug(
-        `WA msg img=${!!msg.message.imageMessage} doc=${!!msg.message.documentMessage} ` +
+        `WA msg img=${!!content.imageMessage} doc=${!!content.documentMessage} ` +
+        `rawKeys=${Object.keys(msg.message).join(',')} ` +
         `caption=${JSON.stringify(incomingCaption)} text=${JSON.stringify(text.slice(0, 80))}`,
       );
 
@@ -281,7 +288,7 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
       const circleId = user.circleMemberships[0].groupId;
 
       // Handle voice notes (audio/PTT messages) via Groq Whisper STT
-      const audioMsg = msg.message.audioMessage || msg.message.pttMessage;
+      const audioMsg = content.audioMessage || content.pttMessage;
       if (!text.trim() && audioMsg) {
         try {
           const { downloadMediaMessage } = await import('@whiskeysockets/baileys');
@@ -301,7 +308,7 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
       }
 
       // Handle image messages (receipts/invoices) via Groq Vision
-      const imageMsg = msg.message.imageMessage;
+      const imageMsg = content.imageMessage;
       if (!text.trim() && imageMsg) {
         try {
           const { downloadMediaMessage } = await import('@whiskeysockets/baileys');
@@ -335,7 +342,7 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
       }
 
       // Handle PDF documents (comprobantes) via text extraction + LLM
-      const docMsg = msg.message.documentMessage;
+      const docMsg = content.documentMessage;
       if (!text.trim() && !visionParsed && docMsg) {
         const isPdfDoc =
           docMsg.mimetype === 'application/pdf' ||
