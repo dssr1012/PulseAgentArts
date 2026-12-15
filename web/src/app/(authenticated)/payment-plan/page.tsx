@@ -235,7 +235,6 @@ export default function PaymentPlanPage() {
     try {
       const updated = await apiClient.updatePaymentPlanItem(activeCircleId, plan.id, item.id, {
         is_paid: false,
-        actual_amount: null,
       });
       setPlan(updated);
       addToast('success', t('paymentPlan.unmarkedPaid'));
@@ -348,10 +347,10 @@ export default function PaymentPlanPage() {
 
           {/* Plan meta */}
           <div className="flex flex-wrap items-center gap-3 text-sm">
-            <Badge variant="blue">{plan.month}</Badge>
-            <Badge variant="gray">{t('paymentPlan.scenario')}: {plan.scenario}</Badge>
-            <Badge variant="gray">{t('paymentPlan.availableCash')}: {formatCurrency(plan.available_cash, 'ARS')}</Badge>
-            <Badge variant={plan.status === 'completed' ? 'green' : 'yellow'}>
+            <Badge variant="info">{plan.month}</Badge>
+            <Badge variant="default">{t('paymentPlan.scenario')}: {plan.scenario}</Badge>
+            <Badge variant="default">{t('paymentPlan.availableCash')}: {formatCurrency(plan.available_cash, 'ARS')}</Badge>
+            <Badge variant={plan.status === 'completed' ? 'success' : 'warning'}>
               {plan.status === 'completed' ? t('common.confirmed') : t('common.active')}
             </Badge>
           </div>
