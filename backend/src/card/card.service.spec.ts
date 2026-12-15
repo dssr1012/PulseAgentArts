@@ -31,6 +31,14 @@ describe('CardService', () => {
               findFirst: jest.fn(),
               delete: jest.fn(),
             },
+            recurringTransaction: {
+              updateMany: jest.fn(),
+            },
+            transaction: {
+              count: jest.fn().mockResolvedValue(0),
+              updateMany: jest.fn(),
+            },
+            $transaction: jest.fn((cb) => cb(prisma)),
           },
         },
         {

@@ -50,6 +50,7 @@ describe('TransactionService', () => {
               delete: jest.fn(),
               count: jest.fn(),
               groupBy: jest.fn(),
+              aggregate: jest.fn().mockResolvedValue({ _sum: { amount: 0 } }),
             },
             category: {
               findFirst: jest.fn(),
@@ -59,6 +60,9 @@ describe('TransactionService', () => {
             },
             familyGroup: {
               findUnique: jest.fn(),
+            },
+            cardPayment: {
+              aggregate: jest.fn().mockResolvedValue({ _sum: { amount: 0 } }),
             },
             $transaction: jest.fn((cb) => cb(prisma)),
           },

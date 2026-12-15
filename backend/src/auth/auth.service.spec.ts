@@ -71,6 +71,7 @@ describe('AuthService', () => {
             },
             familyGroupMember: {
               findUnique: jest.fn(),
+              findMany: jest.fn().mockResolvedValue([]),
             },
             $transaction: jest.fn((cb) => cb(prisma)),
           },
@@ -475,7 +476,9 @@ describe('AuthService', () => {
     it('should include circleId and role in JWT payload', async () => {
       (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
       (prisma.user.create as jest.Mock).mockResolvedValue(mockUser);
-      (prisma.familyGroupMember.findUnique as jest.Mock).mockResolvedValue(mockMembership);
+      (prisma.familyGroupMember.findMany as jest.Mock).mockResolvedValue([
+        { role: mockMembership.role, group: { id: mockMembership.groupId, name: 'Familia' } },
+      ]);
 
       await service.register({
         email: 'new@example.com',
@@ -526,7 +529,7 @@ describe('AuthService', () => {
       expect(result).toBeDefined();
       expect(prisma.user.findUnique).toHaveBeenCalledWith({
         where: { id: 'user-1' },
-        include: { circleMembership: true },
+        include: { circleMemberships: { include: { group: true } } },
       });
     });
   });

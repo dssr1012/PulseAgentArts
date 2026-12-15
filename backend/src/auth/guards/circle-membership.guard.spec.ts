@@ -19,6 +19,7 @@ describe('CircleMembershipGuard', () => {
           useValue: {
             familyGroupMember: {
               findUnique: jest.fn(),
+              findMany: jest.fn(),
             },
           },
         },
@@ -34,7 +35,7 @@ describe('CircleMembershipGuard', () => {
   });
 
   function createMockContext(user?: any): ExecutionContext {
-    const request: any = { user };
+    const request: any = { user, headers: {} };
     return {
       switchToHttp: () => ({ getRequest: () => request }),
       getHandler: () => jest.fn(),
@@ -55,36 +56,36 @@ describe('CircleMembershipGuard', () => {
   });
 
   it('should throw ForbiddenException when user is no longer a member', async () => {
-    (prisma.familyGroupMember.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.familyGroupMember.findMany as jest.Mock).mockResolvedValue([]);
     const context = createMockContext({ id: 'user-1', circleId: 'circle-1' });
 
     await expect(guard.canActivate(context)).rejects.toThrow(ForbiddenException);
   });
 
   it('should refresh request.user with membership data from DB and allow access', async () => {
-    const membership = { userId: 'user-1', groupId: 'circle-2', role: 'admin' };
-    (prisma.familyGroupMember.findUnique as jest.Mock).mockResolvedValue(membership);
+    const membership = { userId: 'user-1', groupId: 'circle-1', role: 'admin' };
+    (prisma.familyGroupMember.findMany as jest.Mock).mockResolvedValue([membership]);
 
-    const context = createMockContext({ id: 'user-1', circleId: 'old-circle', role: 'member' });
+    const context = createMockContext({ id: 'user-1', circleId: 'circle-1', role: 'member' });
 
     const result = await guard.canActivate(context);
 
     expect(result).toBe(true);
     const request = context.switchToHttp().getRequest();
-    expect(request.user.circleId).toBe('circle-2');
+    expect(request.user.circleId).toBe('circle-1');
     expect(request.user.role).toBe('admin');
     expect(request.user.id).toBe('user-1');
   });
 
   it('should look up membership by user.id', async () => {
     const membership = { userId: 'user-1', groupId: 'circle-1', role: 'member' };
-    (prisma.familyGroupMember.findUnique as jest.Mock).mockResolvedValue(membership);
+    (prisma.familyGroupMember.findMany as jest.Mock).mockResolvedValue([membership]);
 
-    const context = createMockContext({ id: 'user-1' });
+    const context = createMockContext({ id: 'user-1', circleId: 'circle-1' });
 
     await guard.canActivate(context);
 
-    expect(prisma.familyGroupMember.findUnique).toHaveBeenCalledWith({
+    expect(prisma.familyGroupMember.findMany).toHaveBeenCalledWith({
       where: { userId: 'user-1' },
     });
   });

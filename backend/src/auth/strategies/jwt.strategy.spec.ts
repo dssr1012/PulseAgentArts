@@ -46,7 +46,7 @@ describe('JwtStrategy', () => {
         id: 'user-1',
         email: 'test@example.com',
         givenName: 'Test User',
-        circleMembership: { groupId: 'circle-1', role: 'admin' },
+        circleMemberships: [{ group: { id: 'circle-1', name: 'Circle One' }, role: 'admin' }],
       };
       (prisma.user.findUnique as jest.Mock).mockResolvedValue(mockUser);
 
@@ -72,7 +72,7 @@ describe('JwtStrategy', () => {
         id: 'user-1',
         email: 'test@example.com',
         givenName: 'Test User',
-        circleMembership: null,
+        circleMemberships: [],
       };
       (prisma.user.findUnique as jest.Mock).mockResolvedValue(mockUser);
 
@@ -87,7 +87,7 @@ describe('JwtStrategy', () => {
         id: 'user-1',
         email: 'test@example.com',
         givenName: 'Test',
-        circleMembership: { groupId: 'circle-1', role: 'member' },
+        circleMemberships: [{ group: { id: 'circle-1', name: 'Circle One' }, role: 'member' }],
       };
       (prisma.user.findUnique as jest.Mock).mockResolvedValue(mockUser);
 
@@ -95,7 +95,7 @@ describe('JwtStrategy', () => {
 
       expect(prisma.user.findUnique).toHaveBeenCalledWith({
         where: { id: 'user-1' },
-        include: { circleMembership: true },
+        include: { circleMemberships: { include: { group: true } } },
       });
     });
   });

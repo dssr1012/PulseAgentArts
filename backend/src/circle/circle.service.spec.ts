@@ -163,12 +163,14 @@ describe('CircleService', () => {
       );
     });
 
-    it('should throw ConflictException if user already belongs to a circle', async () => {
-      (prisma.familyGroupMember.findUnique as jest.Mock).mockResolvedValue(mockMembership);
+    it('should allow a user to create multiple circles', async () => {
+      (prisma.familyGroup.create as jest.Mock).mockResolvedValue(mockCircle);
+      (prisma.familyGroupMember.create as jest.Mock).mockResolvedValue(mockMembership);
+      (prisma.category.createMany as jest.Mock).mockResolvedValue({ count: 4 });
 
       await expect(
         service.createCircle('user-1', 'Another Circle'),
-      ).rejects.toThrow(ConflictException);
+      ).resolves.toBeDefined();
     });
 
     it('should use ARS as default base currency', async () => {

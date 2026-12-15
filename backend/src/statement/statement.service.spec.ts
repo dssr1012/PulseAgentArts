@@ -8,9 +8,12 @@ import {
 import { StatementService } from './statement.service';
 import { PrismaService } from '../common/prisma.service';
 import { PdfStatementParser } from './parsers/pdf-statement.parser';
+import { StatementPasswordCrypto } from '../common/statement-password.crypto';
+import { AnomalyService } from '../anomaly/anomaly.service';
 
 // Mock fs
 jest.mock('fs', () => ({
+  ...jest.requireActual('fs'),
   existsSync: jest.fn().mockReturnValue(true),
   mkdirSync: jest.fn(),
   writeFileSync: jest.fn(),
@@ -79,9 +82,11 @@ describe('StatementService', () => {
           useValue: {
             creditCard: {
               findFirst: jest.fn(),
+              update: jest.fn(),
             },
             cardStatement: {
               create: jest.fn(),
+              findFirst: jest.fn(),
               findUnique: jest.fn(),
               update: jest.fn(),
             },
@@ -114,6 +119,20 @@ describe('StatementService', () => {
           provide: PdfStatementParser,
           useValue: {
             parse: jest.fn(),
+            parseText: jest.fn(),
+          },
+        },
+        {
+          provide: StatementPasswordCrypto,
+          useValue: {
+            encrypt: jest.fn().mockReturnValue('enc:iv:tag'),
+            decrypt: jest.fn().mockReturnValue('password'),
+          },
+        },
+        {
+          provide: AnomalyService,
+          useValue: {
+            detectAnomaliesForCircle: jest.fn().mockResolvedValue(undefined),
           },
         },
       ],
@@ -182,7 +201,7 @@ describe('StatementService', () => {
 
     it('should accept plain text files', async () => {
       (prisma.creditCard.findFirst as jest.Mock).mockResolvedValue(mockCard);
-      (pdfParser.parse as jest.Mock).mockResolvedValue(mockParsedStatement);
+      (pdfParser.parseText as jest.Mock).mockReturnValue(mockParsedStatement);
       (prisma.cardStatement.create as jest.Mock).mockResolvedValue({ id: 'preview-1' });
       (prisma.statementItem.createMany as jest.Mock).mockResolvedValue({ count: 0 });
 
@@ -193,7 +212,7 @@ describe('StatementService', () => {
 
       await service.uploadAndParse('card-1', 'circle-1', textFile);
 
-      expect(pdfParser.parse).toHaveBeenCalled();
+      expect(pdfParser.parseText).toHaveBeenCalled();
     });
 
     it('should throw BadRequestException for file exceeding 10MB', async () => {
@@ -219,14 +238,15 @@ describe('StatementService', () => {
     });
   });
 
-  // ─── Confirm Statement ───────────────────────────────────────────
+  // ─── Accept Statement Items ──────────────────────────────────────
 
-  describe('confirmStatement', () => {
+  describe('acceptItems', () => {
     const mockStatement = {
       id: 'preview-1',
       cardId: 'card-1',
       isConfirmed: false,
       filePath: '/tmp/test-preview.pdf',
+      card: { groupId: 'circle-1' },
       items: [
         {
           id: 'item-1',
@@ -240,94 +260,61 @@ describe('StatementService', () => {
 
     it('should create expense records from statement items', async () => {
       (prisma.cardStatement.findUnique as jest.Mock).mockResolvedValue(mockStatement);
-      (prisma.category.findFirst as jest.Mock).mockResolvedValue({
-        id: 'cat-1',
-        isDefault: true,
-      });
-      (prisma.cardStatement.update as jest.Mock).mockResolvedValue({
-        ...mockStatement,
-        isConfirmed: true,
-      });
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue({ id: 'cat-1', isDefault: true });
       (prisma.transaction.create as jest.Mock).mockResolvedValue({ id: 'tx-1' });
+      (prisma.statementItem.update as jest.Mock).mockResolvedValue({});
+      (prisma.cardStatement.update as jest.Mock).mockResolvedValue({ ...mockStatement, isConfirmed: true });
 
-      const result = await service.confirmStatement(
-        'preview-1',
-        'user-1',
-        'circle-1',
-      );
+      const result = await service.acceptItems('preview-1', 'user-1', 'circle-1', {
+        items: [{ statementItemId: 'item-1' }],
+      });
 
       expect(result.createdExpenseIds).toContain('tx-1');
+      expect(prisma.cardStatement.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ isConfirmed: true }) }),
+      );
     });
 
     it('should throw NotFoundException for non-existent preview', async () => {
       (prisma.cardStatement.findUnique as jest.Mock).mockResolvedValue(null);
 
       await expect(
-        service.confirmStatement('preview-99', 'user-1', 'circle-1'),
+        service.acceptItems('preview-99', 'user-1', 'circle-1', { items: [{ statementItemId: 'item-1' }] }),
       ).rejects.toThrow(NotFoundException);
     });
 
     it('should throw ConflictException for already confirmed statement', async () => {
-      (prisma.cardStatement.findUnique as jest.Mock).mockResolvedValue({
-        ...mockStatement,
-        isConfirmed: true,
-      });
+      (prisma.cardStatement.findUnique as jest.Mock).mockResolvedValue({ ...mockStatement, isConfirmed: true });
 
       await expect(
-        service.confirmStatement('preview-1', 'user-1', 'circle-1'),
+        service.acceptItems('preview-1', 'user-1', 'circle-1', { items: [{ statementItemId: 'item-1' }] }),
       ).rejects.toThrow(ConflictException);
     });
 
-    it('should purge temp file after confirmation', async () => {
+    it('should purge temp file after accepting items', async () => {
       (prisma.cardStatement.findUnique as jest.Mock).mockResolvedValue(mockStatement);
-      (prisma.category.findFirst as jest.Mock).mockResolvedValue({
-        id: 'cat-1',
-        isDefault: true,
-      });
-      (prisma.cardStatement.update as jest.Mock).mockResolvedValue({
-        ...mockStatement,
-        isConfirmed: true,
-      });
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue({ id: 'cat-1', isDefault: true });
       (prisma.transaction.create as jest.Mock).mockResolvedValue({ id: 'tx-1' });
+      (prisma.statementItem.update as jest.Mock).mockResolvedValue({});
+      (prisma.cardStatement.update as jest.Mock).mockResolvedValue({ ...mockStatement, isConfirmed: true });
 
       const fs = require('fs');
-      await service.confirmStatement('preview-1', 'user-1', 'circle-1');
+      await service.acceptItems('preview-1', 'user-1', 'circle-1', { items: [{ statementItemId: 'item-1' }] });
 
       expect(fs.unlinkSync).toHaveBeenCalledWith('/tmp/test-preview.pdf');
     });
 
-    it('should use user-modified items if provided', async () => {
+    it('should link accepted items to created transactions', async () => {
       (prisma.cardStatement.findUnique as jest.Mock).mockResolvedValue(mockStatement);
-      (prisma.category.findFirst as jest.Mock).mockResolvedValue({
-        id: 'cat-1',
-        isDefault: true,
-      });
-      (prisma.cardStatement.update as jest.Mock).mockResolvedValue({
-        ...mockStatement,
-        isConfirmed: true,
-      });
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue({ id: 'cat-1', isDefault: true });
       (prisma.transaction.create as jest.Mock).mockResolvedValue({ id: 'tx-2' });
+      (prisma.statementItem.update as jest.Mock).mockResolvedValue({});
+      (prisma.cardStatement.update as jest.Mock).mockResolvedValue({ ...mockStatement, isConfirmed: true });
 
-      const modifiedItems = [
-        {
-          date: '2026-01-15T00:00:00Z',
-          description: 'Modified Item',
-          amount: 6000,
-          currency: 'ARS',
-        },
-      ];
+      await service.acceptItems('preview-1', 'user-1', 'circle-1', { items: [{ statementItemId: 'item-1' }] });
 
-      await service.confirmStatement('preview-1', 'user-1', 'circle-1', {
-        items: modifiedItems,
-      });
-
-      expect(prisma.transaction.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            description: 'Modified Item',
-            amount: 6000,
-          }),
-        }),
+      expect(prisma.statementItem.update).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'item-1' }, data: { matchedTransactionId: 'tx-2' } }),
       );
     });
   });
