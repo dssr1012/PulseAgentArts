@@ -18,7 +18,7 @@ Status snapshot (2026-12-16): `dev` = `origin/dev`. DEV auto-deploys from `origi
 - [x] Model routing: `glm-5.2 -> glm-5.3` (DEV + UAT).
 - [x] WhatsApp multi-circle: dev-only `WHATSAPP_DEFAULT_CIRCLE_ID` (DEV targets OcampoSacristan; UAT unaffected).
 - [x] UAT `pg_dump` backup script + daily cron.
-- [x] Security review run (scoped) — tracked in `docs/SECURITY-REVIEW-2026-12-16.md`. Remediation of PENTEST findings pending (see doc; notably L-2 guard fallback, L-6 rate limiting).
+- [x] Security review run (scoped) — `docs/SECURITY-REVIEW-2026-12-16.md`. **L-2** (guard no-fallback) and **L-6** (auth rate limiting) remediated (`016727e`, tests 226/226). Remaining PENTEST items (H-1..H-5, M-1..M-8, other L) pending.
 
 ## Working constraints
 - UAT deploys require an explicit user request — never auto-deploy UAT.
