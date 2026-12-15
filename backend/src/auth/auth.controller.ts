@@ -86,18 +86,22 @@ export class AuthController {
   async googleAuthCallback(@Req() req: Request, @Res() res: Response) {
     this.requireGoogleSso();
 
-    const result = req.user as any;
+    const profile = req.user as any;
+
+    // Exchange the Google profile for application JWT tokens (PENTEST L-1).
+    const { accessToken, refreshToken } = await this.authService.validateGoogleUser({
+      email: profile.email,
+      givenName: profile.givenName,
+      pictureUrl: profile.pictureUrl,
+    });
 
     // Generate a short-lived one-time authorization code
     const authCode = crypto.randomBytes(32).toString('hex');
 
-    // Store tokens in Redis with 30s TTL
+    // Store application tokens in Redis with 30s TTL
     await this.redis.setJSON(
       `auth:code:${authCode}`,
-      {
-        accessToken: result.accessToken,
-        refreshToken: result.refreshToken,
-      },
+      { accessToken, refreshToken },
       30, // 30 seconds TTL
     );
 

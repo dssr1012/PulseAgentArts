@@ -55,7 +55,8 @@ async function bootstrap() {
     type: VersioningType.URI,
   });
 
-  const allowedOrigins = process.env.CORS_ORIGINS?.split(',').map(o => o.trim()).filter(Boolean) || ['http://localhost:3001'];
+  const parsedOrigins = process.env.CORS_ORIGINS?.split(',').map(o => o.trim()).filter(Boolean);
+  const allowedOrigins = parsedOrigins && parsedOrigins.length > 0 ? parsedOrigins : ['http://localhost:3001'];
   app.enableCors({
     origin: (origin, callback) => {
       if (!origin || allowedOrigins.includes(origin)) {
