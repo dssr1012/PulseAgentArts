@@ -67,25 +67,25 @@ export const MODEL_ROUTING: Record<LlmTask, LlmModelConfig> = {
   },
   // Mid-tier model for complex parsing (ambiguous messages, multiple items)
   expense_parsing_complex: {
-    modelId: 'glm-5.2',
+    modelId: 'glm-5.3',
     maxTokens: 1000,
     temperature: 0.1,
   },
   // Best model for explaining projections in natural language
   projection_explanation: {
-    modelId: 'glm-5.2',
+    modelId: 'glm-5.3',
     maxTokens: 2000,
     temperature: 0.3,
   },
   // Best model for payment strategy recommendations
   payment_strategy: {
-    modelId: 'glm-5.2',
+    modelId: 'glm-5.3',
     maxTokens: 2000,
     temperature: 0.3,
   },
   // Best model for investment advice
   investment_advice: {
-    modelId: 'glm-5.2',
+    modelId: 'glm-5.3',
     maxTokens: 2000,
     temperature: 0.4,
   },
@@ -97,19 +97,19 @@ export const MODEL_ROUTING: Record<LlmTask, LlmModelConfig> = {
   },
   // Best model for payment plan recommendation — needs reasoning + JSON
   payment_recommendation: {
-    modelId: 'glm-5.2',
+    modelId: 'glm-5.3',
     maxTokens: 3000,
     temperature: 0.3,
   },
   // Best model for deviation analysis — needs reasoning about financial discrepancies
   deviation_analysis: {
-    modelId: 'glm-5.2',
+    modelId: 'glm-5.3',
     maxTokens: 2000,
     temperature: 0.4,
   },
   // Mid-tier for general chat
   general_chat: {
-    modelId: 'glm-5.2',
+    modelId: 'glm-5.3',
     maxTokens: 1000,
     temperature: 0.5,
   },
