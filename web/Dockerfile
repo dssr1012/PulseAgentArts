@@ -18,10 +18,13 @@ RUN npm prune --production
 FROM node:22-alpine AS runner
 WORKDIR /app
 
-COPY --from=builder /app/.next ./.next
-COPY --from=builder /app/public ./public
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/package.json ./
+COPY --from=builder --chown=node:node /app/.next ./.next
+COPY --from=builder --chown=node:node /app/public ./public
+COPY --from=builder --chown=node:node /app/node_modules ./node_modules
+COPY --from=builder --chown=node:node /app/package.json ./
+
+# Run as non-root (uid 1000) baked into the image instead of `--user 1000:1000`.
+USER node
 
 EXPOSE 3001
 

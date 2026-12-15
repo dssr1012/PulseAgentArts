@@ -20,10 +20,13 @@ ENV SERVICE_NAME=pulse-backend
 ENV SERVICE_VERSION=1.0.0
 ENV LOG_LEVEL=info
 
-COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/prisma ./prisma
-COPY --from=builder /app/package.json ./
+COPY --from=builder --chown=node:node /app/dist ./dist
+COPY --from=builder --chown=node:node /app/node_modules ./node_modules
+COPY --from=builder --chown=node:node /app/prisma ./prisma
+COPY --from=builder --chown=node:node /app/package.json ./
+
+# Run as non-root (uid 1000) baked into the image instead of `--user 1000:1000`.
+USER node
 
 EXPOSE 3000
 
