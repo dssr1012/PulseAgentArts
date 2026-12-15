@@ -18,7 +18,8 @@ Status snapshot (2026-12-16): `dev` = `origin/dev`. DEV auto-deploys from `origi
 - [x] Model routing: `glm-5.2 -> glm-5.3` (DEV + UAT).
 - [x] WhatsApp multi-circle: dev-only `WHATSAPP_DEFAULT_CIRCLE_ID` (DEV targets OcampoSacristan; UAT unaffected).
 - [x] UAT `pg_dump` backup script + daily cron.
-- [x] Security review run (scoped) — `docs/SECURITY-REVIEW-2026-12-16.md`. Remediated: High H-1..H-5, Medium M-1..M-8, Low L-1/L-2/L-5/L-6 (L-3/L-4 reviewed; Info noted). Remaining: full re-pentest.
+- [x] Security review run (scoped) — `docs/SECURITY-REVIEW-2026-12-16.md`. Remediated: High H-1..H-5, Medium M-1..M-8, Low L-1/L-2/L-5/L-6 (L-3/L-4 reviewed; Info noted).
+- [x] Re-pentest run — `docs/PENTEST-REPORT-RETEST-2026-12-16.md`. DEV+UAT verified against 24 findings: 5/5 High, 7/8 Medium closed. Residual: M-2 `X-Powered-By: Next.js` — **remediated** 2026-12-16 (`poweredByHeader:false` in `web/next.config.js`; DEV nginx `location /` `proxy_hide_header X-Powered-By;`). H-1 open on DEV by design (NODE_ENV=development), closed in UAT.
 
 ## Working constraints
 - UAT deploys require an explicit user request — never auto-deploy UAT.
