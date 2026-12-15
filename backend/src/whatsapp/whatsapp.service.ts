@@ -285,7 +285,16 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
         include: { circleMemberships: true },
       });
       if (!user?.circleMemberships || user.circleMemberships.length === 0) continue;
-      const circleId = user.circleMemberships[0].groupId;
+      // Multi-circle routing (DEV only): optional target circle via
+      // WHATSAPP_DEFAULT_CIRCLE_ID. Ignored in production/UAT (falls back to first).
+      const devCircleOverride = process.env.WHATSAPP_DEFAULT_CIRCLE_ID;
+      const memberGroupIds = new Set(user.circleMemberships.map((m: any) => m.groupId));
+      const circleId =
+        process.env.NODE_ENV !== 'production' &&
+        devCircleOverride &&
+        memberGroupIds.has(devCircleOverride)
+          ? devCircleOverride
+          : user.circleMemberships[0].groupId;
 
       // Handle voice notes (audio/PTT messages) via Groq Whisper STT
       const audioMsg = content.audioMessage || content.pttMessage;
