@@ -54,6 +54,7 @@ export class AuthController {
 
   @Post('refresh')
   @IsPublic()
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Refresh access token' })
   async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
@@ -147,6 +148,7 @@ export class AuthController {
 
   @Post('forgot-password')
   @IsPublic()
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Request a password reset' })
   async forgotPassword(@Body() dto: ForgotPasswordDto) {

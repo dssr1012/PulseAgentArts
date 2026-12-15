@@ -4,9 +4,10 @@ import { Request } from 'express';
 
 /**
  * Guard that validates the user's circle membership in the database.
- * Reads the active circle from the X-Circle-Id header (or falls back to the
- * first membership from the JWT). Verifies the user is still a member of
- * that circle in the DB, then sets circleId/role on request.user.
+ * Resolves the active circle from the X-Circle-Id header, else the JWT circleId.
+ * The resolved circle MUST be one of the user's current memberships; otherwise
+ * access is denied (no silent fallback to an arbitrary membership — PENTEST L-2).
+ * Sets circleId/role/circles on request.user.
  */
 @Injectable()
 export class CircleMembershipGuard implements CanActivate {
@@ -23,7 +24,7 @@ export class CircleMembershipGuard implements CanActivate {
       });
     }
 
-    // Determine the active circle: X-Circle-Id header > JWT circleId > first from DB
+    // Active circle: X-Circle-Id header > JWT circleId (must resolve to a real membership)
     const headerCircleId = request.headers['x-circle-id'] as string | undefined;
     const targetCircleId = headerCircleId || user.circleId || null;
 

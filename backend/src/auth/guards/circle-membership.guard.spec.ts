@@ -34,8 +34,8 @@ describe('CircleMembershipGuard', () => {
     jest.clearAllMocks();
   });
 
-  function createMockContext(user?: any): ExecutionContext {
-    const request: any = { user, headers: {} };
+  function createMockContext(user?: any, headers?: any): ExecutionContext {
+    const request: any = { user, headers: headers || {} };
     return {
       switchToHttp: () => ({ getRequest: () => request }),
       getHandler: () => jest.fn(),
@@ -58,6 +58,15 @@ describe('CircleMembershipGuard', () => {
   it('should throw ForbiddenException when user is no longer a member', async () => {
     (prisma.familyGroupMember.findMany as jest.Mock).mockResolvedValue([]);
     const context = createMockContext({ id: 'user-1', circleId: 'circle-1' });
+
+    await expect(guard.canActivate(context)).rejects.toThrow(ForbiddenException);
+  });
+
+  it('should deny when X-Circle-Id requests a circle the user is not a member of', async () => {
+    (prisma.familyGroupMember.findMany as jest.Mock).mockResolvedValue([
+      { userId: 'user-1', groupId: 'circle-1', role: 'member' },
+    ]);
+    const context = createMockContext({ id: 'user-1' }, { 'x-circle-id': 'circle-other' });
 
     await expect(guard.canActivate(context)).rejects.toThrow(ForbiddenException);
   });
