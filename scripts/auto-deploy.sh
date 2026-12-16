@@ -2,13 +2,14 @@
 set -u
 POLL_INTERVAL=30
 STATE_DIR=/home/dssr/.deploy-state
-DEV_DEPLOY=/home/dssr/scripts/deploy-dev.sh
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DEV_DEPLOY="$SCRIPT_DIR/deploy-dev.sh"
 UAT_CONTAINER=pulse-backend-sec
 DEV_CONTAINER=pulse-backend-dev
 GITSSH='ssh -i /home/node/.ssh/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new'
 mkdir -p "$STATE_DIR"
 log(){ echo "$(date '+%F %T'): $*"; }
-bash /home/dssr/scripts/ensure-dev-key.sh >/dev/null 2>&1 || true
+bash "$SCRIPT_DIR/ensure-dev-key.sh" >/dev/null 2>&1 || true
 DEV_COMMIT=$(docker exec -e GIT_SSH_COMMAND="$GITSSH" "$DEV_CONTAINER" bash -c 'cd /app && git fetch origin >/dev/null 2>&1; git rev-parse origin/dev 2>/dev/null' || true)
 echo "${DEV_COMMIT:-}" > "$STATE_DIR/dev-commit"
 log "poller started; initial dev=${DEV_COMMIT:0:7}"

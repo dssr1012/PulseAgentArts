@@ -1,9 +1,10 @@
 #!/bin/bash
 set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONTAINER=pulse-backend-dev
 GITSSH='ssh -i /home/node/.ssh/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new'
 echo "=== Deploying DEV (dev branch) ==="
-bash /home/dssr/scripts/ensure-dev-key.sh "$CONTAINER" >/dev/null 2>&1 || true
+bash "$SCRIPT_DIR/ensure-dev-key.sh" "$CONTAINER" >/dev/null 2>&1 || true
 docker exec -e GIT_SSH_COMMAND="$GITSSH" "$CONTAINER" bash -c 'cd /app && git fetch origin && git checkout dev && git reset --hard origin/dev && git clean -fd'
 echo "commit: $(docker exec "$CONTAINER" git -C /app log --oneline -1)"
 docker stop "$CONTAINER"
