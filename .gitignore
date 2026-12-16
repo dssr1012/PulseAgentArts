@@ -58,6 +58,7 @@ backend/prisma/migrations/
 
 # WhatsApp (Baileys session/auth artifacts — runtime only, never commit)
 backend/whatsapp-auth/
+backend/whatsapp-auth-backup/
 
 # Docker
 pgdata/
