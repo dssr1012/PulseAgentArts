@@ -3,6 +3,7 @@ import {
   NestInterceptor,
   ExecutionContext,
   CallHandler,
+  HttpException,
 } from '@nestjs/common';
 import { Observable, tap, catchError, throwError } from 'rxjs';
 import { Request } from 'express';
@@ -31,16 +32,27 @@ export class LoggingInterceptor implements NestInterceptor {
       }),
       catchError((err) => {
         const duration = Date.now() - startTime;
-        logger.error({
+        const status = err instanceof HttpException ? err.getStatus() : 500;
+        const payload = {
           event: 'http_request_error',
           method,
           url,
           duration_ms: duration,
-          err: err instanceof Error ? err : { message: String(err) },
+          status_code: status,
           trace_id: ctx?.trace_id,
           span_id: ctx?.span_id,
           req_id: ctx?.req_id,
-        }, `${method} ${url} ERROR`);
+        };
+        if (status >= 500) {
+          logger.error(
+            { ...payload, err: err instanceof Error ? err : { message: String(err) } },
+            `${method} ${url} ${status} ERROR`,
+          );
+        } else if (status === 404) {
+          logger.debug(payload, `${method} ${url} ${status}`);
+        } else {
+          logger.warn(payload, `${method} ${url} ${status}`);
+        }
         return throwError(() => err);
       }),
     );

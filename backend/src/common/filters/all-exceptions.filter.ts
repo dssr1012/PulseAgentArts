@@ -75,7 +75,18 @@ export class AllExceptionsFilter implements ExceptionFilter {
       };
     }
 
-    logger.error(logData, `${request.method} ${request.url} ${status} ${errorCode}`);
+    // Severity by class: 5xx = server fault (error); 404 = expected absent
+    // resource (debug — quiet in production, visible in DEV); other 4xx =
+    // client errors (warn). Keeps expected empty states (e.g. "no payment plan
+    // for the current month") out of error logs.
+    const logMsg = `${request.method} ${request.url} ${status} ${errorCode}`;
+    if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
+      logger.error(logData, logMsg);
+    } else if (status === HttpStatus.NOT_FOUND) {
+      logger.debug(logData, logMsg);
+    } else {
+      logger.warn(logData, logMsg);
+    }
 
     response.status(status).json({
       statusCode: status,
