@@ -83,7 +83,12 @@ async function bootstrap() {
   const prismaService = app.get(PrismaService);
   await prismaService.enableShutdownHooks(app);
 
-  if (process.env.NODE_ENV !== 'production') {
+  // Swagger UI: enabled by default outside production, but can be forced on/off
+  // per environment via SWAGGER_ENABLED (e.g. false on DEV to hide the API surface).
+  const swaggerEnabled = process.env.SWAGGER_ENABLED
+    ? process.env.SWAGGER_ENABLED === 'true'
+    : process.env.NODE_ENV !== 'production';
+  if (swaggerEnabled) {
     const config = new DocumentBuilder()
       .setTitle('PulseExpends API')
       .setDescription('Family Expense Management Application API')
