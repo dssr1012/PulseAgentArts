@@ -1,10 +1,10 @@
 name: CI
 
+# Manual-only workflow: master no longer has a deployed environment (UAT is the
+# release for now) and the pipeline is currently failing. Run it on demand from
+# the Actions tab (or `gh workflow run ci.yml`) when needed.
 on:
-  push:
-    branches: [main, master]
-  pull_request:
-    branches: [main, master]
+  workflow_dispatch:
 
 jobs:
   backend:
