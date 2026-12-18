@@ -82,6 +82,7 @@ export class CategorySuggestionService {
         where: {
           groupId: circleId,
           type: 'expense',
+          source: 'manual',
           confirmationStatus: 'confirmed',
           isPrivate: false,
         },

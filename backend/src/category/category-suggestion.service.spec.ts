@@ -76,6 +76,17 @@ describe('CategorySuggestionService', () => {
       expect(prisma.categoryRule.findMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: { groupId: 'circle-1' } }),
       );
+      expect(prisma.transaction.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            groupId: 'circle-1',
+            type: 'expense',
+            source: 'manual',
+            confirmationStatus: 'confirmed',
+            isPrivate: false,
+          },
+        }),
+      );
     });
 
     it('uses the longest matching pattern first', async () => {
