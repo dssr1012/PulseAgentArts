@@ -10,6 +10,7 @@ import { PrismaService } from '../common/prisma.service';
 import { PdfStatementParser } from './parsers/pdf-statement.parser';
 import { StatementPasswordCrypto } from '../common/statement-password.crypto';
 import { AnomalyService } from '../anomaly/anomaly.service';
+import { CategorySuggestionService } from '../category/category-suggestion.service';
 
 // Mock fs
 jest.mock('fs', () => ({
@@ -35,6 +36,7 @@ describe('StatementService', () => {
   let prisma: jest.Mocked<PrismaService>;
   let pdfParser: jest.Mocked<PdfStatementParser>;
   let config: jest.Mocked<ConfigService>;
+  let categorySuggestion: jest.Mocked<CategorySuggestionService>;
 
   const mockCard = {
     id: 'card-1',
@@ -93,12 +95,15 @@ describe('StatementService', () => {
             statementItem: {
               createMany: jest.fn(),
               update: jest.fn(),
+              findMany: jest.fn().mockResolvedValue([]),
             },
             category: {
               findFirst: jest.fn(),
+              findMany: jest.fn().mockResolvedValue([]),
             },
             transaction: {
               create: jest.fn(),
+              findMany: jest.fn().mockResolvedValue([]),
             },
             $transaction: jest.fn((cb) => cb(prisma)),
           },
@@ -135,6 +140,14 @@ describe('StatementService', () => {
             detectAnomaliesForCircle: jest.fn().mockResolvedValue(undefined),
           },
         },
+        {
+          provide: CategorySuggestionService,
+          useValue: {
+            suggestCategories: jest.fn().mockResolvedValue([]),
+            suggestCategory: jest.fn().mockResolvedValue(null),
+            learnRule: jest.fn().mockResolvedValue(true),
+          },
+        },
       ],
     }).compile();
 
@@ -142,6 +155,7 @@ describe('StatementService', () => {
     prisma = module.get(PrismaService);
     pdfParser = module.get(PdfStatementParser);
     config = module.get(ConfigService);
+    categorySuggestion = module.get(CategorySuggestionService);
   });
 
   afterEach(() => {
@@ -315,6 +329,101 @@ describe('StatementService', () => {
 
       expect(prisma.statementItem.update).toHaveBeenCalledWith(
         expect.objectContaining({ where: { id: 'item-1' }, data: { matchedTransactionId: 'tx-2' } }),
+      );
+    });
+
+    it('should learn a rule when an explicit category is accepted', async () => {
+      (prisma.cardStatement.findUnique as jest.Mock).mockResolvedValue(mockStatement);
+      (prisma.category.findMany as jest.Mock).mockResolvedValue([{ id: 'cat-2' }]);
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue({ id: 'cat-1', isDefault: true });
+      (prisma.transaction.create as jest.Mock).mockResolvedValue({ id: 'tx-1' });
+      (prisma.statementItem.update as jest.Mock).mockResolvedValue({});
+      (prisma.cardStatement.update as jest.Mock).mockResolvedValue({ ...mockStatement, isConfirmed: true });
+
+      await service.acceptItems('preview-1', 'user-1', 'circle-1', {
+        items: [{ statementItemId: 'item-1', categoryId: 'cat-2' }],
+      });
+
+      expect(categorySuggestion.learnRule).toHaveBeenCalledWith(
+        'circle-1',
+        'cat-2',
+        { description: 'Supermarket X' },
+      );
+      expect(prisma.transaction.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ categoryId: 'cat-2' }),
+        }),
+      );
+    });
+
+    it('should not learn a rule when the item uses the default category', async () => {
+      (prisma.cardStatement.findUnique as jest.Mock).mockResolvedValue(mockStatement);
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue({ id: 'cat-1', isDefault: true });
+      (prisma.transaction.create as jest.Mock).mockResolvedValue({ id: 'tx-1' });
+      (prisma.statementItem.update as jest.Mock).mockResolvedValue({});
+      (prisma.cardStatement.update as jest.Mock).mockResolvedValue({ ...mockStatement, isConfirmed: true });
+
+      await service.acceptItems('preview-1', 'user-1', 'circle-1', {
+        items: [{ statementItemId: 'item-1' }],
+      });
+
+      expect(categorySuggestion.learnRule).not.toHaveBeenCalled();
+    });
+
+    it('should reject an explicit category from another circle', async () => {
+      (prisma.cardStatement.findUnique as jest.Mock).mockResolvedValue(mockStatement);
+      (prisma.category.findMany as jest.Mock).mockResolvedValue([]);
+
+      await expect(
+        service.acceptItems('preview-1', 'user-1', 'circle-1', {
+          items: [{ statementItemId: 'item-1', categoryId: 'cat-other' }],
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(categorySuggestion.learnRule).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('reconcileStatement', () => {
+    it('includes suggested categories from the suggestion service', async () => {
+      const mockStatement = {
+        id: 'preview-1',
+        cardId: 'card-1',
+        closeDate: new Date('2026-01-31'),
+        dueDate: new Date('2026-02-15'),
+        totalAmount: 5000,
+        minPayment: 1000,
+        currency: 'ARS',
+        isConfirmed: false,
+        filePath: null,
+        card: {
+          groupId: 'circle-1',
+          lastFourDigits: '1234',
+          bankName: 'Santander',
+          financingRate: null,
+        },
+        items: [
+          {
+            id: 'item-1',
+            date: new Date('2026-01-15'),
+            description: 'MERPAGO*EBANXSA',
+            amount: 5000,
+            currency: 'ARS',
+            installmentNumber: null,
+            totalInstallments: null,
+          },
+        ],
+      };
+      (prisma.cardStatement.findUnique as jest.Mock).mockResolvedValue(mockStatement);
+      (categorySuggestion.suggestCategories as jest.Mock).mockResolvedValue([
+        { categoryId: 'cat-transport', source: 'rule' },
+      ]);
+
+      const result = await service.reconcileStatement('preview-1', 'circle-1');
+
+      expect(result.items[0].suggestedCategoryId).toBe('cat-transport');
+      expect(categorySuggestion.suggestCategories).toHaveBeenCalledWith(
+        'circle-1',
+        [{ description: 'MERPAGO*EBANXSA', merchantName: 'MERPAGO*EBANXSA' }],
       );
     });
   });

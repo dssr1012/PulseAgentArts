@@ -785,6 +785,7 @@
     "addIncome": "Add Income",
     "invalidAmount": "Please enter a valid amount.",
     "selectCategoryWarning": "Please select a category.",
+    "suggestedCategoryHint": "Suggested from your past labels",
     "selectCardWarning": "Please select a card.",
     "futureDate": "Date cannot be in the future.",
     "updated": "Transaction updated successfully.",

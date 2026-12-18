@@ -785,6 +785,7 @@
     "addIncome": "Agregar Ingreso",
     "invalidAmount": "Ingresá un monto válido.",
     "selectCategoryWarning": "Seleccioná una categoría.",
+    "suggestedCategoryHint": "Sugerida por tus etiquetas anteriores",
     "selectCardWarning": "Seleccioná una tarjeta.",
     "futureDate": "La fecha no puede ser futura.",
     "updated": "Transacción actualizada exitosamente.",

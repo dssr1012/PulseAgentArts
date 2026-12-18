@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/commo
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../common/prisma.service';
 import { TransactionService } from '../transaction/transaction.service';
+import { CategorySuggestionService } from '../category/category-suggestion.service';
 import { WhatsappMessageParser, ParsedExpenseMessage } from './whatsapp-message.parser';
 import { createWhatsAppProxyAgent, WhatsAppProxyAgent } from './whatsapp-proxy-agent';
 import { LlmOrchestratorService } from '../llm/llm-orchestrator.service';
@@ -49,6 +50,7 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
     private config: ConfigService,
     private transactionService: TransactionService,
     private messageParser: WhatsappMessageParser,
+    private categorySuggestionService: CategorySuggestionService,
     private llmOrchestrator: LlmOrchestratorService,
     private copilotService: CopilotService,
     private sttService: SttService,
@@ -827,6 +829,20 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
         where: { id: user.whatsappDefaultCategoryId, groupId: circleId },
       });
       if (cat) return cat.id;
+    }
+
+    try {
+      const learned = await this.categorySuggestionService.suggestCategory(circleId, {
+        description: text,
+      });
+      if (learned) {
+        const cat = await this.prisma.category.findFirst({
+          where: { id: learned.categoryId, groupId: circleId },
+        });
+        if (cat) return cat.id;
+      }
+    } catch (err) {
+      this.logger.warn(`Learned category suggestion failed: ${err.message}`);
     }
 
     const suggested = this.messageParser.suggestCategory(text);

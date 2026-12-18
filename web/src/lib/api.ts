@@ -453,6 +453,14 @@ class ApiClient {
     return response.data;
   }
 
+  async getCategorySuggestion(params: { description?: string; merchantName?: string }): Promise<{
+    category_id: string | null;
+    source: 'rule' | 'history' | null;
+  }> {
+    const response = await this.client.get('/categories/suggest', { params });
+    return response.data;
+  }
+
   async createCategory(_circleId: string, data: { name: string; icon?: string }) {
     const response = await this.client.post('/categories', data);
     return response.data;

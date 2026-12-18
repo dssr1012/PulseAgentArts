@@ -12,6 +12,7 @@ import { PdfStatementParser } from './parsers/pdf-statement.parser';
 import { ParsedStatement, ParsedStatementCard, ParsedStatementItem } from './parsers/statement-parser.interface';
 import { StatementPasswordCrypto } from '../common/statement-password.crypto';
 import { AnomalyService } from '../anomaly/anomaly.service';
+import { CategorySuggestionService } from '../category/category-suggestion.service';
 import { AcceptItemsDto, ReportFraudDto } from './dto/statement.dto';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -30,6 +31,7 @@ export class StatementService {
     private pdfParser: PdfStatementParser,
     private passwordCrypto: StatementPasswordCrypto,
     private anomalyService: AnomalyService,
+    private categorySuggestionService: CategorySuggestionService,
   ) {}
 
   async uploadAndParse(
@@ -398,7 +400,20 @@ export class StatementService {
       })).map((si) => si.matchedTransactionId!),
     );
 
-    const reconciledItems = statement.items.map((item) => {
+    let suggestions: Array<{ categoryId: string } | null> = statement.items.map(() => null);
+    try {
+      suggestions = await this.categorySuggestionService.suggestCategories(
+        circleId,
+        statement.items.map((item) => ({
+          description: item.description,
+          merchantName: item.description,
+        })),
+      );
+    } catch (err) {
+      this.logger.warn(`Category suggestion failed for statement reconciliation: ${err.message}`);
+    }
+
+    const reconciledItems = statement.items.map((item, index) => {
       const itemDate = new Date(item.date);
       const itemAmount = Number(item.amount);
 
@@ -431,6 +446,7 @@ export class StatementService {
         amount: itemAmount,
         currency: item.currency,
         matched: bestMatch !== null,
+        suggestedCategoryId: suggestions[index]?.categoryId ?? null,
         installmentNumber: item.installmentNumber,
         totalInstallments: item.totalInstallments,
         matchedExpense: bestMatch
@@ -521,11 +537,33 @@ export class StatementService {
       });
     }
 
+    const explicitCategoryIds = Array.from(
+      new Set(
+        dto.items
+          .map((item) => item.categoryId)
+          .filter((categoryId): categoryId is string => Boolean(categoryId)),
+      ),
+    );
+    if (explicitCategoryIds.length > 0) {
+      const categories = await this.prisma.category.findMany({
+        where: { id: { in: explicitCategoryIds }, groupId: circleId },
+        select: { id: true },
+      });
+      const validIds = new Set(categories.map((category) => category.id));
+      if (explicitCategoryIds.some((categoryId) => !validIds.has(categoryId))) {
+        throw new BadRequestException({
+          errorCode: 'STMT_INVALID_CATEGORY',
+          message: 'Category not found in your circle',
+        });
+      }
+    }
+
     const defaultCategory = await this.prisma.category.findFirst({
       where: { groupId: circleId, isDefault: true },
     });
 
     const createdExpenseIds: string[] = [];
+    const learnedRules: Array<{ categoryId: string; description: string }> = [];
 
     await this.prisma.$transaction(async (tx) => {
       for (const acceptItem of dto.items) {
@@ -637,6 +675,12 @@ export class StatementService {
         });
 
         createdExpenseIds.push(expense.id);
+        if (acceptItem.categoryId) {
+          learnedRules.push({
+            categoryId: acceptItem.categoryId,
+            description: stmtItem.description,
+          });
+        }
       }
 
       await tx.cardStatement.update({
@@ -644,6 +688,16 @@ export class StatementService {
         data: { isConfirmed: true },
       });
     });
+
+    for (const rule of learnedRules) {
+      try {
+        await this.categorySuggestionService.learnRule(circleId, rule.categoryId, {
+          description: rule.description,
+        });
+      } catch (err) {
+        this.logger.warn(`Failed to learn category rule from statement: ${err.message}`);
+      }
+    }
 
     if (statement.filePath) {
       try {

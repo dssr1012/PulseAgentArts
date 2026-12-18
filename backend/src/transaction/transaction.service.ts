@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import { RedisService } from '../common/redis.service';
+import { CategorySuggestionService } from '../category/category-suggestion.service';
 import {
   CreateExpenseDto,
   UpdateExpenseDto,
@@ -21,6 +22,7 @@ export class TransactionService {
   constructor(
     private prisma: PrismaService,
     private redis: RedisService,
+    private categorySuggestionService: CategorySuggestionService,
   ) {}
 
   async createExpense(userId: string, circleId: string, dto: CreateExpenseDto) {
@@ -79,6 +81,7 @@ export class TransactionService {
       }
     }
 
+    const source = dto.source || 'manual';
     const transaction = await this.prisma.transaction.create({
       data: {
         groupId: circleId,
@@ -91,7 +94,7 @@ export class TransactionService {
         merchantName: dto.merchantName,
         isPrivate: dto.isPrivate ?? false,
         hiddenUntil: dto.hiddenUntil ? new Date(dto.hiddenUntil) : null,
-        source: (dto.source as any) || 'manual',
+        source: source as any,
         confirmationStatus: (dto.confirmationStatus as any) || 'confirmed',
         transactionDate: new Date(dto.transactionDate),
         paymentMethod: (dto.paymentMethod as any) || 'cash',
@@ -103,6 +106,17 @@ export class TransactionService {
         user: { select: { id: true, givenName: true } },
       },
     });
+
+    if (source === 'manual') {
+      try {
+        await this.categorySuggestionService.learnRule(circleId, dto.categoryId, {
+          description: dto.description,
+          merchantName: dto.merchantName,
+        });
+      } catch (err) {
+        this.logger.warn(`Failed to learn category rule from expense: ${err.message}`);
+      }
+    }
 
     return this.formatTransaction(transaction);
   }
@@ -353,6 +367,22 @@ export class TransactionService {
       where: { transactionId: expenseId, status: 'open' },
       data: { status: 'resolved', resolutionAction: 'edited' },
     });
+
+    if (dto.categoryId && dto.categoryId !== expense.categoryId) {
+      const originalDescriptor = {
+        merchantName: expense.merchantName,
+        description: expense.description,
+      };
+      const descriptor =
+        expense.merchantName?.trim() || expense.description?.trim()
+          ? originalDescriptor
+          : { merchantName: dto.merchantName, description: dto.description };
+      try {
+        await this.categorySuggestionService.learnRule(circleId, dto.categoryId, descriptor);
+      } catch (err) {
+        this.logger.warn(`Failed to learn category rule from edit: ${err.message}`);
+      }
+    }
 
     return this.formatTransaction(updated);
   }

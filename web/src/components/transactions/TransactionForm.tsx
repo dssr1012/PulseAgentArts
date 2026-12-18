@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { apiClient } from '@/lib/api';
 import { useToast } from '@/contexts/ToastContext';
 import { useAuth } from '@/contexts/AuthContext';
@@ -51,10 +51,72 @@ export function TransactionForm({ type, categories, transaction, initialValues, 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(transaction?.payment_method ?? initialValues?.paymentMethod ?? 'cash');
   const [cardId, setCardId] = useState(transaction?.card_id ?? initialValues?.cardId ?? '');
   const [cards, setCards] = useState<CreditCard[]>([]);
+  const lastSuggestedCategoryId = useRef<string | null>(null);
+  const categoryTouchedRef = useRef(
+    Boolean(transaction?.category_id || initialValues?.categoryId),
+  );
+  const [suggestionSource, setSuggestionSource] = useState<'rule' | 'history' | null>(null);
 
   useEffect(() => {
     apiClient.getCards().then(setCards).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (transaction || type !== 'expense' || categoryTouchedRef.current) return;
+    const trimmedDescription = description.trim();
+    const trimmedMerchant = merchantName.trim();
+
+    if (!trimmedDescription && !trimmedMerchant) {
+      if (lastSuggestedCategoryId.current) {
+        const autoId = lastSuggestedCategoryId.current;
+        lastSuggestedCategoryId.current = null;
+        setSuggestionSource(null);
+        setCategoryId((prev) => (prev === autoId ? '' : prev));
+      }
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const suggestion = await apiClient.getCategorySuggestion({
+          description: trimmedDescription || undefined,
+          merchantName: trimmedMerchant || undefined,
+        });
+        if (cancelled || categoryTouchedRef.current) return;
+        const suggestedId =
+          suggestion.category_id &&
+          categories.some((cat) => cat.id === suggestion.category_id)
+            ? suggestion.category_id
+            : null;
+        const previousAutoId = lastSuggestedCategoryId.current;
+        lastSuggestedCategoryId.current = suggestedId;
+        setSuggestionSource(
+          suggestedId && (suggestion.source === 'rule' || suggestion.source === 'history')
+            ? suggestion.source
+            : null,
+        );
+        setCategoryId((prev) => {
+          if (prev === '' || prev === previousAutoId) return suggestedId || '';
+          return prev;
+        });
+      } catch {
+        // Suggestions are best-effort and must never block manual entry.
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [transaction, type, description, merchantName, categories]);
+
+  const handleCategoryChange = (value: string) => {
+    categoryTouchedRef.current = true;
+    lastSuggestedCategoryId.current = null;
+    setSuggestionSource(null);
+    setCategoryId(value);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -179,7 +241,7 @@ export function TransactionForm({ type, categories, transaction, initialValues, 
         <select
           id="category"
           value={categoryId}
-          onChange={(e) => setCategoryId(e.target.value)}
+          onChange={(e) => handleCategoryChange(e.target.value)}
           className="select-field"
           required
           disabled={isSubmitting}
@@ -191,6 +253,11 @@ export function TransactionForm({ type, categories, transaction, initialValues, 
             </option>
           ))}
         </select>
+        {suggestionSource && (
+          <p className="text-xs text-gray-500 mt-1">
+            {t('transactionForm.suggestedCategoryHint')}
+          </p>
+        )}
       </div>
 
       {/* Description */}

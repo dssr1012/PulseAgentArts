@@ -13,6 +13,20 @@ export class CreateCategoryDto {
   icon?: string;
 }
 
+export class SuggestCategoryQueryDto {
+  @ApiPropertyOptional({ example: 'MERPAGO*EBANXSA' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  description?: string;
+
+  @ApiPropertyOptional({ example: 'Uber' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  merchantName?: string;
+}
+
 export class CategoryResponseDto {
   id: string;
   name: string;

@@ -674,6 +674,7 @@ export interface ReconciledItem {
   amount: number;
   currency: Currency;
   matched: boolean;
+  suggested_category_id: string | null;
   matched_expense: {
     id: string;
     description: string | null;

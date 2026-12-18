@@ -199,6 +199,7 @@ model FamilyGroup {
   transactions Transaction[]
   recurringTransactions RecurringTransaction[]
   categories   Category[]
+  categoryRules CategoryRule[]
   creditCards  CreditCard[]
   anomalyAlerts AnomalyAlert[]
   paymentPlans PaymentPlan[]
@@ -302,10 +303,28 @@ model Category {
   transactions Transaction[]
   recurringTransactions RecurringTransaction[]
   budgets   Budget[]
+  categoryRules CategoryRule[]
 
   @@unique([groupId, name])
   @@index([groupId])
   @@map("categories")
+}
+
+model CategoryRule {
+  id         String   @id @default(uuid())
+  groupId    String   @map("group_id")
+  pattern    String
+  categoryId String   @map("category_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  group      FamilyGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  category   Category    @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, pattern])
+  @@index([groupId])
+  @@index([categoryId])
+  @@map("category_rules")
 }
 
 // ============================================================

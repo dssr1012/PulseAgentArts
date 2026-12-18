@@ -7,11 +7,13 @@ import {
 import { TransactionService } from './transaction.service';
 import { PrismaService } from '../common/prisma.service';
 import { RedisService } from '../common/redis.service';
+import { CategorySuggestionService } from '../category/category-suggestion.service';
 
 describe('TransactionService', () => {
   let service: TransactionService;
   let prisma: jest.Mocked<PrismaService>;
   let redis: jest.Mocked<RedisService>;
+  let categorySuggestion: jest.Mocked<CategorySuggestionService>;
 
   const mockCategory = { id: 'cat-1', name: 'Alimentación', groupId: 'circle-1' };
 
@@ -74,12 +76,21 @@ describe('TransactionService', () => {
             set: jest.fn().mockResolvedValue(undefined),
           },
         },
+        {
+          provide: CategorySuggestionService,
+          useValue: {
+            learnRule: jest.fn().mockResolvedValue(true),
+            suggestCategory: jest.fn().mockResolvedValue(null),
+            suggestCategories: jest.fn().mockResolvedValue([]),
+          },
+        },
       ],
     }).compile();
 
     service = module.get<TransactionService>(TransactionService);
     prisma = module.get(PrismaService);
     redis = module.get(RedisService);
+    categorySuggestion = module.get(CategorySuggestionService);
   });
 
   afterEach(() => {
@@ -168,6 +179,34 @@ describe('TransactionService', () => {
       });
 
       expect(result.isPrivate).toBe(true);
+    });
+
+    it('should learn a category rule from a manual expense', async () => {
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue(mockCategory);
+      (prisma.transaction.create as jest.Mock).mockResolvedValue(mockTransaction);
+
+      await service.createExpense('user-1', 'circle-1', createDto);
+
+      expect(categorySuggestion.learnRule).toHaveBeenCalledWith(
+        'circle-1',
+        'cat-1',
+        {
+          description: 'Supermarket',
+          merchantName: 'Supermarket X',
+        },
+      );
+    });
+
+    it('should not learn a rule from imported sources', async () => {
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue(mockCategory);
+      (prisma.transaction.create as jest.Mock).mockResolvedValue(mockTransaction);
+
+      await service.createExpense('user-1', 'circle-1', {
+        ...createDto,
+        source: 'whatsapp',
+      });
+
+      expect(categorySuggestion.learnRule).not.toHaveBeenCalled();
     });
   });
 
@@ -333,6 +372,59 @@ describe('TransactionService', () => {
           data: { status: 'resolved', resolutionAction: 'edited' },
         }),
       );
+    });
+
+    it('should learn a rule from the original descriptor when category changes', async () => {
+      (prisma.transaction.findUnique as jest.Mock).mockResolvedValue({
+        ...mockTransaction,
+        description: 'MERPAGO*EBANXSA',
+        merchantName: 'MERPAGO*EBANXSA',
+      });
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue({
+        ...mockCategory,
+        id: 'cat-2',
+        name: 'Transporte',
+      });
+      (prisma.transaction.update as jest.Mock).mockResolvedValue({
+        ...mockTransaction,
+        categoryId: 'cat-2',
+        description: 'Uber',
+      });
+      (prisma.anomalyAlert.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
+
+      await service.updateExpense(
+        'tx-1',
+        'user-1',
+        'circle-1',
+        { categoryId: 'cat-2', description: 'Uber' },
+        'member',
+      );
+
+      expect(categorySuggestion.learnRule).toHaveBeenCalledWith(
+        'circle-1',
+        'cat-2',
+        {
+          merchantName: 'MERPAGO*EBANXSA',
+          description: 'MERPAGO*EBANXSA',
+        },
+      );
+    });
+
+    it('should not learn a rule when the category did not change', async () => {
+      (prisma.transaction.findUnique as jest.Mock).mockResolvedValue(mockTransaction);
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue(mockCategory);
+      (prisma.transaction.update as jest.Mock).mockResolvedValue(mockTransaction);
+      (prisma.anomalyAlert.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
+
+      await service.updateExpense(
+        'tx-1',
+        'user-1',
+        'circle-1',
+        { categoryId: 'cat-1', amount: 6000 },
+        'member',
+      );
+
+      expect(categorySuggestion.learnRule).not.toHaveBeenCalled();
     });
   });
 

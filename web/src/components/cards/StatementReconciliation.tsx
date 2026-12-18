@@ -41,6 +41,17 @@ export function StatementReconciliation({ previewId, onComplete, onClose }: Stat
       ]);
       setReconciliation(reconData);
       setCategories(catData);
+      const validCategoryIds = new Set(
+        (catData as { id: string }[]).map((cat) => cat.id),
+      );
+      const preselected: Record<string, string> = {};
+      for (const item of (reconData as ReconciliationResult).items || []) {
+        const suggested = item.suggested_category_id;
+        if (suggested && validCategoryIds.has(suggested)) {
+          preselected[item.id] = suggested;
+        }
+      }
+      setItemCategories(preselected);
     } catch {
       addToast('error', 'Failed to load reconciliation data.');
     } finally {
