@@ -40,12 +40,12 @@ export function TransactionForm({ type, categories, transaction, initialValues, 
   const [merchantName, setMerchantName] = useState(transaction?.merchant_name ?? initialValues?.merchantName ?? '');
   const [transactionDate, setTransactionDate] = useState(
     transaction?.transaction_date
-      ? format(new Date(transaction.transaction_date), 'yyyy-MM-dd')
+      ? new Date(transaction.transaction_date).toISOString().slice(0, 10)
       : initialValues?.transactionDate ?? format(new Date(), 'yyyy-MM-dd')
   );
   const [isPrivate, setIsPrivate] = useState(transaction?.is_private || false);
   const [hiddenUntil, setHiddenUntil] = useState(
-    transaction?.hidden_until ? format(new Date(transaction.hidden_until), 'yyyy-MM-dd') : ''
+    transaction?.hidden_until ? new Date(transaction.hidden_until).toISOString().slice(0, 10) : ''
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(transaction?.payment_method ?? initialValues?.paymentMethod ?? 'cash');
@@ -94,10 +94,10 @@ export function TransactionForm({ type, categories, transaction, initialValues, 
         description: description || undefined,
         merchant_name: merchantName || undefined,
         is_private: isPrivate,
-        hidden_until: isPrivate && hiddenUntil ? new Date(hiddenUntil + 'T00:00:00').toISOString() : undefined,
+        hidden_until: isPrivate && hiddenUntil ? new Date(hiddenUntil + 'T00:00:00.000Z').toISOString() : undefined,
         payment_method: paymentMethod,
         card_id: paymentMethod === 'card' ? cardId : undefined,
-        transaction_date: new Date(transactionDate + 'T00:00:00').toISOString(),
+        transaction_date: new Date(transactionDate + 'T00:00:00.000Z').toISOString(),
       };
 
       if (transaction) {
@@ -114,7 +114,7 @@ export function TransactionForm({ type, categories, transaction, initialValues, 
           currency,
           category_id: categoryId || undefined,
           description: description || undefined,
-          income_date: new Date(transactionDate + 'T00:00:00').toISOString(),
+          income_date: new Date(transactionDate + 'T00:00:00.000Z').toISOString(),
           payment_method: paymentMethod,
           card_id: paymentMethod === 'card' ? cardId : undefined,
         });
