@@ -28,7 +28,7 @@ export class WhatsappMessageParser {
     const normalized = trimmed.toLowerCase();
     if (!normalized) return null;
 
-    const categoryName = this.extractKeyValue(trimmed, ['categoria', 'cat']);
+    const categoryName = this.extractExplicitCategory(trimmed);
     const merchantName = this.extractKeyValue(trimmed, ['negocio', 'comercio']);
     const transactionDate = this.extractDate(trimmed);
 
@@ -51,6 +51,12 @@ export class WhatsappMessageParser {
       : undefined;
 
     return { amount, description, currency, paymentMethod, cardIdentifier, categoryName, merchantName, transactionDate, transactionType };
+  }
+
+  extractExplicitCategory(text: string): string | undefined {
+    const trimmed = (text || '').trim();
+    if (!trimmed) return undefined;
+    return this.extractKeyValue(trimmed, ['categoria', 'cat']);
   }
 
   suggestCategory(text: string): string | null {

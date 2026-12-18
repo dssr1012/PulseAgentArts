@@ -2,7 +2,7 @@ import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/commo
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../common/prisma.service';
 import { TransactionService } from '../transaction/transaction.service';
-import { CategorySuggestionService } from '../category/category-suggestion.service';
+import { CategorySuggestionService, CategoryDescriptor } from '../category/category-suggestion.service';
 import { WhatsappMessageParser, ParsedExpenseMessage } from './whatsapp-message.parser';
 import { createWhatsAppProxyAgent, WhatsAppProxyAgent } from './whatsapp-proxy-agent';
 import { LlmOrchestratorService } from '../llm/llm-orchestrator.service';
@@ -542,7 +542,22 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
       }
 
       try {
-        const categoryId = await this.resolveCategory(userId, circleId, text, parsed.categoryName);
+        const explicitCategory =
+          this.messageParser.extractExplicitCategory(text) ||
+          this.messageParser.extractExplicitCategory(mediaCaption);
+        const categoryId = await this.resolveCategory(
+          userId,
+          circleId,
+          text || mediaCaption,
+          {
+            merchantName: parsed.merchantName,
+            description: parsed.description,
+          },
+          {
+            explicitCategory,
+            fallbackCategory: parsed.categoryName,
+          },
+        );
 
         const senderName = msg.key?.fromMe
           ? ''
@@ -815,7 +830,15 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async resolveCategory(userId: string, circleId: string, text: string, explicitCategory?: string): Promise<string> {
+  private async resolveCategory(
+    userId: string,
+    circleId: string,
+    keywordText: string,
+    descriptor: CategoryDescriptor,
+    options: { explicitCategory?: string; fallbackCategory?: string } = {},
+  ): Promise<string> {
+    const { explicitCategory, fallbackCategory } = options;
+
     if (explicitCategory) {
       const cat = await this.prisma.category.findFirst({
         where: { groupId: circleId, name: { equals: explicitCategory, mode: 'insensitive' as any } },
@@ -832,9 +855,7 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
     }
 
     try {
-      const learned = await this.categorySuggestionService.suggestCategory(circleId, {
-        description: text,
-      });
+      const learned = await this.categorySuggestionService.suggestCategory(circleId, descriptor);
       if (learned) {
         const cat = await this.prisma.category.findFirst({
           where: { id: learned.categoryId, groupId: circleId },
@@ -845,7 +866,16 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
       this.logger.warn(`Learned category suggestion failed: ${err.message}`);
     }
 
-    const suggested = this.messageParser.suggestCategory(text);
+    // Automatic categories guessed from a photo/LLM must not override a
+    // learned rule or a past manual label for the same descriptor.
+    if (fallbackCategory) {
+      const cat = await this.prisma.category.findFirst({
+        where: { groupId: circleId, name: { equals: fallbackCategory, mode: 'insensitive' as any } },
+      });
+      if (cat) return cat.id;
+    }
+
+    const suggested = this.messageParser.suggestCategory(keywordText);
     if (suggested) {
       const cat = await this.prisma.category.findFirst({
         where: { groupId: circleId, name: { equals: suggested, mode: 'insensitive' } },

@@ -129,6 +129,66 @@ describe('CategorySuggestionService', () => {
       expect(result).toBeNull();
     });
 
+    it('tolerates a one-character OCR variant in a multi-token merchant rule', async () => {
+      (prisma.categoryRule.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: 'rule-merpago',
+          pattern: 'merpago ebanxsa',
+          categoryId: 'cat-transport',
+          updatedAt: new Date('2026-01-01'),
+        },
+      ]);
+
+      const result = await service.suggestCategory('circle-1', {
+        merchantName: 'MERPAGO*EBANXA',
+        description: 'Pago a MERPAGO*EBANXA',
+      });
+
+      expect(result).toEqual({ categoryId: 'cat-transport', source: 'rule' });
+    });
+
+    it('does not tolerate two fuzzy tokens in the same rule', async () => {
+      (prisma.categoryRule.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: 'rule-merpago',
+          pattern: 'merpago ebanxsa',
+          categoryId: 'cat-transport',
+          updatedAt: new Date('2026-01-01'),
+        },
+      ]);
+
+      const result = await service.suggestCategory('circle-1', {
+        merchantName: 'MERPAG*EBANXA',
+        description: 'Pago a MERPAG*EBANXA',
+      });
+
+      expect(result).toBeNull();
+    });
+
+    it('allows one OCR edit in long single-token rules but not short ones', async () => {
+      (prisma.categoryRule.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: 'rule-netflix',
+          pattern: 'netflix',
+          categoryId: 'cat-food',
+          updatedAt: new Date('2026-01-01'),
+        },
+        {
+          id: 'rule-coto',
+          pattern: 'coto',
+          categoryId: 'cat-food',
+          updatedAt: new Date('2026-01-01'),
+        },
+      ]);
+
+      await expect(
+        service.suggestCategory('circle-1', { description: 'NETFLX' }),
+      ).resolves.toEqual({ categoryId: 'cat-food', source: 'rule' });
+      await expect(
+        service.suggestCategory('circle-1', { description: 'CATO' }),
+      ).resolves.toBeNull();
+    });
+
     it('falls back to the most frequent past label, then the most recent', async () => {
       (prisma.transaction.findMany as jest.Mock).mockResolvedValue([
         {
