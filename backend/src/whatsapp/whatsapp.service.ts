@@ -28,6 +28,25 @@ interface WhatsappSession {
   saveCreds: () => Promise<void>;
 }
 
+interface InstallmentPurchaseResult {
+  reply: string;
+  created: boolean;
+  transactionId?: string;
+  recurringTransactionId?: string;
+}
+
+interface InstallmentCard {
+  id: string;
+  bankName: string;
+  lastFourDigits: string;
+  cardType?: string | null;
+  tag?: string | null;
+}
+
+type ResolvedInstallmentCard =
+  | { card: InstallmentCard; reply: null }
+  | { card: null; reply: string };
+
 @Injectable()
 export class WhatsappService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(WhatsappService.name);
@@ -475,16 +494,28 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
           );
 
           if (llmParsed && llmParsed.amount > 0 && llmParsed.confidence >= 0.5) {
+            const llmTransactionType = llmParsed.transactionType || 'expense';
+            const llmHasInstallments =
+              llmTransactionType === 'expense' &&
+              typeof llmParsed.installments === 'number' &&
+              llmParsed.installments >= 1 &&
+              typeof llmParsed.installmentAmount === 'number' &&
+              llmParsed.installmentAmount > 0;
             parsed = {
-              amount: llmParsed.amount,
+              amount: llmHasInstallments ? llmParsed.installmentAmount! : llmParsed.amount,
               description: llmParsed.description || 'Gasto WhatsApp',
               currency: llmParsed.currency,
-              paymentMethod: llmParsed.paymentMethod || 'cash',
+              paymentMethod: llmHasInstallments ? 'card' : (llmParsed.paymentMethod || 'cash'),
               cardIdentifier: llmParsed.cardIdentifier,
               categoryName: llmParsed.category,
               merchantName: llmParsed.merchantName,
               transactionDate: llmParsed.transactionDate,
-              transactionType: llmParsed.transactionType || 'expense',
+              transactionType: llmTransactionType,
+              installments: llmHasInstallments ? llmParsed.installments : undefined,
+              installmentAmount: llmHasInstallments ? llmParsed.installmentAmount : undefined,
+              totalAmount: llmHasInstallments
+                ? (llmParsed.totalAmount ?? Math.round(llmParsed.installmentAmount! * llmParsed.installments! * 100) / 100)
+                : undefined,
             };
             this.logger.log(`LLM parsed expense from WhatsApp: ${parsed.amount} ${parsed.currency} (confidence: ${llmParsed.confidence})`);
           }
@@ -586,6 +617,26 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
           this.logger.log(`Income created via WhatsApp for user ${userId}: ${created.id}`);
           if (isMediaMessage) {
             this.rememberMediaExpense(userId, circleId, senderJid, created.id);
+          }
+          continue;
+        }
+
+        // Installment purchases must always be tied to a credit card and create
+        // a recurring plan plus the first installment transaction.
+        if (parsed.installments && parsed.installments >= 1 && (parsed.installmentAmount ?? parsed.amount) > 0) {
+          const installmentResult = await this.handleInstallmentPurchase({
+            userId,
+            circleId,
+            parsed,
+            categoryId,
+            description: senderName + parsed.description,
+          });
+          await this.sendReply(userId, msg.key.remoteJid, installmentResult.reply);
+          if (installmentResult.created) {
+            this.logger.log(`Installment purchase created via WhatsApp for user ${userId}: ${installmentResult.transactionId}`);
+            if (isMediaMessage && installmentResult.transactionId) {
+              this.rememberMediaExpense(userId, circleId, senderJid, installmentResult.transactionId);
+            }
           }
           continue;
         }
@@ -760,6 +811,230 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
       if (!isNaN(d.getTime())) return d;
     }
     return new Date();
+  }
+
+  private async handleInstallmentPurchase(params: {
+    userId: string;
+    circleId: string;
+    parsed: ParsedExpenseMessage;
+    categoryId: string;
+    description: string;
+  }): Promise<InstallmentPurchaseResult> {
+    const { userId, circleId, parsed, categoryId, description } = params;
+    const installments = Math.trunc(Number(parsed.installments));
+    const rawInstallmentAmount = Number(parsed.installmentAmount ?? parsed.amount);
+    const rawTotalAmount = Number(parsed.totalAmount ?? rawInstallmentAmount * installments);
+    const installmentAmount = Math.round(rawInstallmentAmount * 100) / 100;
+    const totalAmount = Math.round(rawTotalAmount * 100) / 100;
+
+    if (
+      !Number.isInteger(installments) ||
+      installments < 1 ||
+      !(installmentAmount > 0) ||
+      !(totalAmount > 0)
+    ) {
+      return { reply: 'No pude interpretar la compra en cuotas. No cargué nada.', created: false };
+    }
+
+    const cards = await this.prisma.creditCard.findMany({
+      where: { groupId: circleId, cardMode: 'credit' },
+      select: { id: true, bankName: true, cardType: true, lastFourDigits: true, tag: true },
+    });
+    const resolution = this.resolveInstallmentCard(cards, parsed.cardIdentifier);
+    if (resolution.card === null) {
+      return { reply: resolution.reply, created: false };
+    }
+    const card = resolution.card;
+
+    const purchaseDate = this.parseReceiptDate(parsed.transactionDate);
+    const dayOfMonth = purchaseDate.getDate();
+    const nextExecutionDate = installments > 1 ? this.addMonths(purchaseDate, 1) : null;
+    const planDescription = description || 'Gasto WhatsApp';
+    const merchantName = parsed.merchantName ?? null;
+
+    try {
+      const created = await this.prisma.$transaction(async (tx: any) => {
+        const recurring = await tx.recurringTransaction.create({
+          data: {
+            groupId: circleId,
+            userId,
+            type: 'expense',
+            description: planDescription,
+            merchantName,
+            amount: installmentAmount,
+            currency: parsed.currency as any,
+            categoryId,
+            paymentMethod: 'card',
+            cardId: card.id,
+            frequency: 'monthly',
+            interval: 1,
+            dayOfMonth,
+            startDate: purchaseDate,
+            lastExecutionDate: purchaseDate,
+            nextExecutionDate,
+            isActive: installments > 1,
+            totalInstallments: installments,
+            currentInstallment: 1,
+            originalAmount: totalAmount,
+          },
+        });
+
+        const transaction = await tx.transaction.create({
+          data: {
+            groupId: circleId,
+            userId,
+            type: 'expense',
+            amount: installmentAmount,
+            currency: parsed.currency as any,
+            categoryId,
+            description: planDescription,
+            merchantName,
+            source: 'whatsapp' as any,
+            confirmationStatus: 'pending_confirmation',
+            transactionDate: purchaseDate,
+            paymentMethod: 'card',
+            cardId: card.id,
+            recurringTransactionId: recurring.id,
+            installmentNumber: 1,
+          },
+        });
+
+        return { recurring, transaction };
+      });
+
+      const reply = this.formatInstallmentReply({
+        description: parsed.description,
+        installments,
+        installmentAmount,
+        totalAmount,
+        card,
+      });
+
+      this.logger.log(
+        `Installment plan created via WhatsApp for user ${userId}: ${installments}x ${installmentAmount} ` +
+          `(transaction ${created.transaction.id}, plan ${created.recurring.id})`,
+      );
+
+      return {
+        reply,
+        created: true,
+        transactionId: created.transaction.id,
+        recurringTransactionId: created.recurring.id,
+      };
+    } catch (err: any) {
+      this.logger.error(`Failed to create installment purchase from WhatsApp: ${err?.message}`);
+      return { reply: 'No pude guardar la compra en cuotas. Intentá de nuevo.', created: false };
+    }
+  }
+
+  private resolveInstallmentCard(cards: InstallmentCard[], cardIdentifier?: string): ResolvedInstallmentCard {
+    if (cardIdentifier) {
+      const matches = cards.filter((card) => this.cardMatchesIdentifier(card, cardIdentifier));
+      if (matches.length === 1) return { card: matches[0], reply: null };
+      if (matches.length > 1) {
+        return {
+          card: null,
+          reply: `Tengo varias tarjetas de crédito que coinciden con "${cardIdentifier}". ¿Cuál usaste? ${this.formatCardList(matches)}.`,
+        };
+      }
+      return {
+        card: null,
+        reply: `No encontré la tarjeta "${cardIdentifier}" entre tus tarjetas de crédito. No cargué la compra en cuotas.`,
+      };
+    }
+
+    if (cards.length === 1) return { card: cards[0], reply: null };
+    if (cards.length === 0) {
+      return {
+        card: null,
+        reply: 'No tenés tarjetas de crédito cargadas. No cargué la compra en cuotas.',
+      };
+    }
+    return {
+      card: null,
+      reply: `Tengo varias tarjetas de crédito cargadas. ¿Con cuál hiciste la compra? ${this.formatCardList(cards)}.`,
+    };
+  }
+
+  private cardMatchesIdentifier(card: InstallmentCard, identifier: string): boolean {
+    const normalizedId = this.normalizeCardText(identifier);
+    if (!normalizedId) return false;
+    if (/^\d{4}$/.test(normalizedId)) return card.lastFourDigits === normalizedId;
+
+    const normalizedCardType = this.normalizeCardText(card.cardType);
+    const aliases: string[] = [];
+    if (normalizedCardType.includes('american express') || normalizedCardType.includes('americanexpress')) {
+      aliases.push('american express', 'amex');
+    }
+
+    const haystack = [card.tag, card.bankName, card.cardType, card.lastFourDigits, ...aliases]
+      .filter((value) => value !== null && value !== undefined && value !== '')
+      .map((value) => this.normalizeCardText(String(value)))
+      .join(' ');
+    const hayTokens = new Set(haystack.split(' ').filter(Boolean));
+    const idTokens = normalizedId.split(' ').filter(Boolean);
+    return idTokens.length > 0 && idTokens.every((token) => hayTokens.has(token));
+  }
+
+  private normalizeCardText(value?: string | null): string {
+    if (!value) return '';
+    return value
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[_-]+/g, ' ')
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\b(?:tarjeta|de|del|credito|la|el|mi|con|banco|bank)\b/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  private formatCardLabel(card: InstallmentCard): string {
+    const name = card.bankName || card.tag || 'Tarjeta';
+    return `${name} •••• ${card.lastFourDigits}`;
+  }
+
+  private formatCardList(cards: InstallmentCard[]): string {
+    return cards.map((card) => this.formatCardLabel(card)).join(', ');
+  }
+
+  private formatMoney(amount: number): string {
+    const rounded = Math.round((amount + Number.EPSILON) * 100) / 100;
+    const [integerPart, decimalPart] = rounded.toFixed(2).split('.');
+    const withThousands = integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    return decimalPart === '00' ? `$${withThousands}` : `$${withThousands},${decimalPart}`;
+  }
+
+  private formatInstallmentReply(params: {
+    description: string;
+    installments: number;
+    installmentAmount: number;
+    totalAmount: number;
+    card: InstallmentCard;
+  }): string {
+    const { description, installments, installmentAmount, totalAmount, card } = params;
+    const installmentLabel = installments === 1 ? 'cuota' : 'cuotas';
+    const base =
+      `Compra en cuotas cargada: "${description}" — ${installments} ${installmentLabel} ` +
+      `de ${this.formatMoney(installmentAmount)} (total ${this.formatMoney(totalAmount)}) ` +
+      `con ${this.formatCardLabel(card)}. Cuota 1/${installments} pendiente de confirmación`;
+
+    if (installments <= 1) return `${base}.`;
+    const remaining = installments - 1;
+    const remainingText = remaining === 1
+      ? 'la 1 restante queda programada mensual'
+      : `las ${remaining} restantes quedan programadas mensuales`;
+    return `${base}; ${remainingText}.`;
+  }
+
+  private addMonths(date: Date, months: number): Date {
+    const result = new Date(date);
+    const day = result.getDate();
+    result.setDate(1);
+    result.setMonth(result.getMonth() + months);
+    const lastDay = new Date(result.getFullYear(), result.getMonth() + 1, 0).getDate();
+    result.setDate(Math.min(day, lastDay));
+    return result;
   }
 
   private async tryHandleCardPayment(
