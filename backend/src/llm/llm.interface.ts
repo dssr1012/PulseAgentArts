@@ -43,6 +43,11 @@ export interface ParsedExpenseFromLlm {
   // Direction of the money flow. "income" = money coming in (deposit, incoming
   // transfer, credited salary). Defaults to "expense" when omitted.
   transactionType?: 'income' | 'expense';
+  // Installment purchases (credit card). For these, `amount` is the
+  // per-installment amount.
+  installments?: number;
+  installmentAmount?: number;
+  totalAmount?: number;
   // Bank transfer receipt fields (used for payroll payments)
   isBankTransfer?: boolean;
   destinationCbu?: string;

@@ -84,6 +84,10 @@ export class SttService {
     formData.append("model", this.model);
     formData.append("response_format", "json");
     formData.append("language", "es");
+    formData.append(
+      "prompt",
+      "Gastos y compras en Argentina. Vocabulario frecuente: cuotas, tarjeta de crédito, Visa, Mastercard, American Express, banco, últimos cuatro dígitos, pesos, monto total.",
+    );
     return formData;
   }
 }
