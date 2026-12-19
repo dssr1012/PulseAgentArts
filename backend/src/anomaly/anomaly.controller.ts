@@ -1,7 +1,7 @@
 import { Controller, Get, Post, Param, Body, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { AnomalyService } from './anomaly.service';
-import { AssociateDto, IrregularQueryDto } from './dto/anomaly.dto';
+import { AssociateDto, IrregularQueryDto, ResolveDuplicateDto } from './dto/anomaly.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CircleMembershipGuard } from '../auth/guards/circle-membership.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -39,5 +39,15 @@ export class AnomalyController {
     @CurrentUser('circleId') circleId: string,
   ) {
     return this.anomalyService.discardExpense(expenseId, circleId);
+  }
+
+  @Post('duplicates/:id/resolve')
+  @ApiOperation({ summary: 'Resolve a possible duplicate pair' })
+  async resolvePossibleDuplicate(
+    @Param('id') alertId: string,
+    @Body() dto: ResolveDuplicateDto,
+    @CurrentUser('circleId') circleId: string,
+  ) {
+    return this.anomalyService.resolvePossibleDuplicate(alertId, circleId, dto);
   }
 }

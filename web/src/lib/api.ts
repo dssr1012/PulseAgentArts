@@ -921,6 +921,14 @@ class ApiClient {
     if (data && Array.isArray(data.data)) {
       data.data = data.data.map((item) => {
         const flat = this.flattenTransaction(item as Record<string, unknown>);
+        if (flat.expense && typeof flat.expense === 'object') {
+          flat.expense = this.flattenTransaction(flat.expense as Record<string, unknown>);
+        }
+        if (flat.duplicate_expense && typeof flat.duplicate_expense === 'object') {
+          flat.duplicate_expense = this.flattenTransaction(
+            flat.duplicate_expense as Record<string, unknown>,
+          );
+        }
         if (!flat.available_actions) flat.available_actions = [];
         return flat;
       });
@@ -929,14 +937,24 @@ class ApiClient {
   }
 
   async associateExpense(expenseId: string, statementItemId: string) {
-    const response = await this.client.post(`/expenses/${expenseId}/associate`, {
+    const response = await this.client.post(`/expenses/irregular/${expenseId}/associate`, {
       statement_item_id: statementItemId,
     });
     return response.data;
   }
 
   async discardExpense(expenseId: string) {
-    const response = await this.client.post(`/expenses/${expenseId}/discard`);
+    const response = await this.client.post(`/expenses/irregular/${expenseId}/discard`);
+    return response.data;
+  }
+
+  async resolveDuplicateExpense(
+    alertId: string,
+    action: 'keep_primary' | 'keep_duplicate' | 'not_duplicate',
+  ) {
+    const response = await this.client.post(`/expenses/irregular/duplicates/${alertId}/resolve`, {
+      action,
+    });
     return response.data;
   }
 

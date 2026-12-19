@@ -16,9 +16,12 @@ import { EmptyState } from '@/components/ui/Tabs';
 import {
   AlertTriangle,
   AlertCircle,
+  Check,
+  Copy,
   Link2,
   Edit2,
   Trash2,
+  X,
   ChevronLeft,
   ChevronRight,
   Shield,
@@ -93,6 +96,20 @@ export default function AnomaliesPage() {
     }
   };
 
+  const handleResolveDuplicate = async (
+    alert: AnomalyAlert,
+    action: 'keep_primary' | 'keep_duplicate' | 'not_duplicate',
+  ) => {
+    if (action !== 'not_duplicate' && !confirm(t('anomalies.confirmKeep'))) return;
+    try {
+      await apiClient.resolveDuplicateExpense(alert.id, action);
+      addToast('success', t('anomalies.duplicateResolved'));
+      fetchAlerts();
+    } catch {
+      addToast('error', t('anomalies.duplicateResolveFailed'));
+    }
+  };
+
   return (
     <div className="p-4 md:p-6 lg:p-8 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -153,7 +170,9 @@ export default function AnomaliesPage() {
                       : 'bg-pulse-yellow-100'
                   )}
                 >
-                  {alert.severity === 'critical' ? (
+                  {alert.reason === 'possible_duplicate' ? (
+                    <Copy className="h-5 w-5 text-pulse-red-500" />
+                  ) : alert.severity === 'critical' ? (
                     <AlertCircle className="h-5 w-5 text-pulse-red-500" />
                   ) : (
                     <AlertTriangle className="h-5 w-5 text-pulse-yellow-500" />
@@ -166,61 +185,119 @@ export default function AnomaliesPage() {
                       {alert.severity === 'critical' ? t('anomalies.criticalBadge') : t('anomalies.alertBadge')}
                     </Badge>
                     <Badge variant="default">
-                      {alert.reason === 'amount_discrepancy' ? t('anomalies.amountDiscrepancy') : t('anomalies.orphanedDuplicate')}
+                      {alert.reason === 'amount_discrepancy'
+                        ? t('anomalies.amountDiscrepancy')
+                        : alert.reason === 'possible_duplicate'
+                          ? t('anomalies.possibleDuplicate')
+                          : t('anomalies.orphanedDuplicate')}
                     </Badge>
                   </div>
 
-                  <p className="text-sm font-medium text-gray-900">
-                    {alert.expense.description || alert.expense.merchant_name || t('common.unnamedExpense')}
-                  </p>
-                  <div className="flex items-center gap-3 mt-1 text-xs text-gray-600">
-                    <span>{formatCurrency(alert.expense.amount, alert.expense.currency)}</span>
-                    <span>•</span>
-                    <span>{alert.expense.category_name}</span>
-                    <span>•</span>
-                    <span>{formatDate(alert.expense.transaction_date)}</span>
-                  </div>
+                  {alert.reason === 'possible_duplicate' && alert.duplicate_expense ? (
+                    <>
+                      <p className="text-sm font-medium text-gray-900">
+                        {t('anomalies.possibleDuplicateDesc')}
+                      </p>
+                      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                        {[
+                          { expense: alert.expense, action: 'keep_primary' as const },
+                          { expense: alert.duplicate_expense, action: 'keep_duplicate' as const },
+                        ].map(({ expense, action }) => (
+                          <div
+                            key={expense.id}
+                            className="rounded-lg border border-pulse-red-200 bg-white p-3"
+                          >
+                            <p className="text-sm font-medium text-gray-900 break-words">
+                              {expense.description || expense.merchant_name || t('common.unnamedExpense')}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-xs text-gray-600">
+                              <span className="font-semibold text-gray-900">
+                                {formatCurrency(expense.amount, expense.currency)}
+                              </span>
+                              <span>•</span>
+                              <span>{formatDate(expense.transaction_date)}</span>
+                              <span>•</span>
+                              <span>{expense.category_name}</span>
+                              {expense.user_name && (
+                                <>
+                                  <span>•</span>
+                                  <span>{expense.user_name}</span>
+                                </>
+                              )}
+                            </div>
+                            <button
+                              onClick={() => handleResolveDuplicate(alert, action)}
+                              className="mt-2 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium bg-pulse-red-50 text-pulse-red-700 hover:bg-pulse-red-100 transition-colors"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              {t('anomalies.keepThis')}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                      <button
+                        onClick={() => handleResolveDuplicate(alert, 'not_duplicate')}
+                        className="mt-3 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium bg-gray-100 text-gray-700 hover:bg-gray-200 transition-colors"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        {t('anomalies.notDuplicates')}
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-sm font-medium text-gray-900">
+                        {alert.expense.description || alert.expense.merchant_name || t('common.unnamedExpense')}
+                      </p>
+                      <div className="flex items-center gap-3 mt-1 text-xs text-gray-600">
+                        <span>{formatCurrency(alert.expense.amount, alert.expense.currency)}</span>
+                        <span>•</span>
+                        <span>{alert.expense.category_name}</span>
+                        <span>•</span>
+                        <span>{formatDate(alert.expense.transaction_date)}</span>
+                      </div>
 
-                  {alert.reason === 'amount_discrepancy' && (
-                    <p className="text-xs text-pulse-yellow-700 mt-2">
-                      {t('anomalies.amountDiscrepancyDesc')}
-                    </p>
-                  )}
-                  {alert.reason === 'orphaned_duplicate' && (
-                    <p className="text-xs text-pulse-red-700 mt-2">
-                      {t('anomalies.orphanedDuplicateDesc')}
-                    </p>
-                  )}
+                      {alert.reason === 'amount_discrepancy' && (
+                        <p className="text-xs text-pulse-yellow-700 mt-2">
+                          {t('anomalies.amountDiscrepancyDesc')}
+                        </p>
+                      )}
+                      {alert.reason === 'orphaned_duplicate' && (
+                        <p className="text-xs text-pulse-red-700 mt-2">
+                          {t('anomalies.orphanedDuplicateDesc')}
+                        </p>
+                      )}
 
-                  <div className="flex items-center gap-2 mt-3">
-                    {(alert.available_actions || []).includes('associate') && (
-                      <button
-                        onClick={() => handleAssociate(alert)}
-                        className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium bg-pulse-blue-50 text-pulse-blue-600 hover:bg-pulse-blue-100 transition-colors"
-                      >
-                        <Link2 className="h-3.5 w-3.5" />
-                        {t('anomalies.associate')}
-                      </button>
-                    )}
-                    {(alert.available_actions || []).includes('edit') && (
-                      <button
-                        onClick={() => setEditingAlert(alert)}
-                        className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium bg-gray-100 text-gray-700 hover:bg-gray-200 transition-colors"
-                      >
-                        <Edit2 className="h-3.5 w-3.5" />
-                        {t('common.edit')}
-                      </button>
-                    )}
-                    {(alert.available_actions || []).includes('discard') && (
-                      <button
-                        onClick={() => handleDiscard(alert.expense_id)}
-                        className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium bg-pulse-red-50 text-pulse-red-600 hover:bg-pulse-red-100 transition-colors"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        {t('anomalies.discard')}
-                      </button>
-                    )}
-                  </div>
+                      <div className="flex items-center gap-2 mt-3">
+                        {(alert.available_actions || []).includes('associate') && (
+                          <button
+                            onClick={() => handleAssociate(alert)}
+                            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium bg-pulse-blue-50 text-pulse-blue-600 hover:bg-pulse-blue-100 transition-colors"
+                          >
+                            <Link2 className="h-3.5 w-3.5" />
+                            {t('anomalies.associate')}
+                          </button>
+                        )}
+                        {(alert.available_actions || []).includes('edit') && (
+                          <button
+                            onClick={() => setEditingAlert(alert)}
+                            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium bg-gray-100 text-gray-700 hover:bg-gray-200 transition-colors"
+                          >
+                            <Edit2 className="h-3.5 w-3.5" />
+                            {t('common.edit')}
+                          </button>
+                        )}
+                        {(alert.available_actions || []).includes('discard') && (
+                          <button
+                            onClick={() => handleDiscard(alert.expense_id)}
+                            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium bg-pulse-red-50 text-pulse-red-600 hover:bg-pulse-red-100 transition-colors"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            {t('anomalies.discard')}
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
             </div>

@@ -8,6 +8,12 @@ export class AssociateDto {
   statementItemId: string;
 }
 
+export class ResolveDuplicateDto {
+  @ApiProperty({ enum: ['keep_primary', 'keep_duplicate', 'not_duplicate'] })
+  @IsIn(['keep_primary', 'keep_duplicate', 'not_duplicate'])
+  action: 'keep_primary' | 'keep_duplicate' | 'not_duplicate';
+}
+
 export class IrregularQueryDto {
   @ApiPropertyOptional({ default: 1 })
   @IsOptional()
@@ -33,6 +39,8 @@ export class IrregularQueryDto {
 export class IrregularExpenseResponseDto {
   expenseId: string;
   expense: any;
+  duplicateExpenseId: string | null;
+  duplicateExpense: any;
   severity: string;
   reason: string;
   matchedStatementItemId: string | null;

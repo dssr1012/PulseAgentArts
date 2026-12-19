@@ -23,11 +23,17 @@ export type InvitationStatus = 'pending' | 'sent' | 'accepted' | 'expired' | 'de
 
 export type AnomalySeverity = 'alert' | 'critical';
 
-export type AnomalyType = 'amount_discrepancy' | 'orphaned_duplicate';
+export type AnomalyType = 'amount_discrepancy' | 'orphaned_duplicate' | 'possible_duplicate';
 
-export type AnomalyResolution = 'associated' | 'edited' | 'discarded';
+export type AnomalyResolution = 'associated' | 'edited' | 'discarded' | 'duplicate_kept' | 'not_duplicate';
 
-export type AnomalyAction = 'associate' | 'edit' | 'discard';
+export type AnomalyAction =
+  | 'associate'
+  | 'edit'
+  | 'discard'
+  | 'keep_primary'
+  | 'keep_duplicate'
+  | 'not_duplicate';
 
 export type AnomalyStatus = 'open' | 'resolved';
 
@@ -719,11 +725,17 @@ export interface AnomalyAlert {
   id: string;
   expense_id: string;
   expense: Transaction;
+  duplicate_expense_id: string | null;
+  duplicate_expense: Transaction | null;
   severity: AnomalySeverity;
   reason: AnomalyType;
   matched_statement_item_id: string | null;
   available_actions: AnomalyAction[];
   created_at: string;
+}
+
+export interface ResolveDuplicateRequest {
+  action: 'keep_primary' | 'keep_duplicate' | 'not_duplicate';
 }
 
 export interface AssociateRequest {
