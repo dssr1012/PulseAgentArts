@@ -387,12 +387,30 @@ export class AnomalyService {
           transaction: {
             include: {
               category: true,
+              card: {
+                select: {
+                  id: true,
+                  bankName: true,
+                  lastFourDigits: true,
+                  tag: true,
+                  cardMode: true,
+                },
+              },
               user: { select: { id: true, givenName: true } },
             },
           },
           duplicateTransaction: {
             include: {
               category: true,
+              card: {
+                select: {
+                  id: true,
+                  bankName: true,
+                  lastFourDigits: true,
+                  tag: true,
+                  cardMode: true,
+                },
+              },
               user: { select: { id: true, givenName: true } },
             },
           },
@@ -425,6 +443,16 @@ export class AnomalyService {
 
   private serializeExpense(transaction: any) {
     if (!transaction) return null;
+    const card =
+      transaction.card && (transaction.cardId || transaction.paymentMethod === 'card')
+        ? {
+            id: transaction.card.id,
+            bankName: transaction.card.bankName,
+            lastFourDigits: transaction.card.lastFourDigits,
+            tag: transaction.card.tag ?? null,
+            cardMode: transaction.card.cardMode ?? 'debit',
+          }
+        : null;
     return {
       id: transaction.id,
       amount: Number(transaction.amount),
@@ -439,6 +467,7 @@ export class AnomalyService {
       type: transaction.type,
       paymentMethod: transaction.paymentMethod,
       cardId: transaction.cardId,
+      card,
       isPrivate: transaction.isPrivate,
       hiddenUntil: transaction.hiddenUntil,
       source: transaction.source,

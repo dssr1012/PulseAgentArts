@@ -530,7 +530,69 @@ describe('AnomalyService', () => {
 
       expect(result.data).toHaveLength(1);
       expect(result.data[0].severity).toBe('alert');
+      expect(result.data[0].expense.card).toBeNull();
       expect(result.data[0].availableActions).toEqual(['associate', 'edit', 'discard']);
+    });
+
+    it('should include safe card details for card expenses', async () => {
+      (prisma.anomalyAlert.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: 'alert-card',
+          transactionId: 'tx-card',
+          duplicateTransactionId: null,
+          alertType: 'amount_discrepancy',
+          severity: 'alert',
+          status: 'open',
+          statementItemId: 'stmt-1',
+          createdAt: new Date(),
+          transaction: {
+            id: 'tx-card',
+            amount: 4500,
+            currency: 'ARS',
+            description: 'Card purchase',
+            merchantName: 'Store',
+            transactionDate: new Date(),
+            category: { id: 'cat-1', name: 'Alimentación' },
+            user: { id: 'user-1', givenName: 'Test' },
+            paymentMethod: 'card',
+            cardId: 'card-1',
+            card: {
+              id: 'card-1',
+              bankName: 'Galicia',
+              lastFourDigits: '1234',
+              tag: 'Visa',
+              cardMode: 'credit',
+            },
+          },
+          duplicateTransaction: null,
+        },
+      ]);
+      (prisma.anomalyAlert.count as jest.Mock).mockResolvedValue(1);
+
+      const result = await service.listIrregular('circle-1', {});
+
+      expect(result.data[0].expense.card).toEqual({
+        id: 'card-1',
+        bankName: 'Galicia',
+        lastFourDigits: '1234',
+        tag: 'Visa',
+        cardMode: 'credit',
+      });
+      const callArgs = (prisma.anomalyAlert.findMany as jest.Mock).mock.calls[0][0];
+      expect(callArgs.include.transaction.include.card.select).toEqual({
+        id: true,
+        bankName: true,
+        lastFourDigits: true,
+        tag: true,
+        cardMode: true,
+      });
+      expect(callArgs.include.duplicateTransaction.include.card.select).toEqual({
+        id: true,
+        bankName: true,
+        lastFourDigits: true,
+        tag: true,
+        cardMode: true,
+      });
     });
 
     it('should prioritize critical over alert severity', async () => {
@@ -563,6 +625,15 @@ describe('AnomalyService', () => {
         transactionDate: new Date(),
         category: { id: 'cat-1', name: 'Hogar' },
         user: { id: 'user-1', givenName: 'Test' },
+        paymentMethod: 'card',
+        cardId: 'card-1',
+        card: {
+          id: 'card-1',
+          bankName: 'Galicia',
+          lastFourDigits: '1234',
+          tag: 'Visa',
+          cardMode: 'credit',
+        },
       };
       (prisma.anomalyAlert.findMany as jest.Mock).mockResolvedValue([
         {
@@ -579,6 +650,7 @@ describe('AnomalyService', () => {
             ...baseExpense,
             id: 'tx-2',
             user: { id: 'user-2', givenName: 'Ana' },
+            card: { ...baseExpense.card, lastFourDigits: '5678', tag: null },
           },
         },
       ]);
@@ -591,6 +663,16 @@ describe('AnomalyService', () => {
       expect(result.data[0].duplicateExpenseId).toBe('tx-2');
       expect(result.data[0].duplicateExpense.id).toBe('tx-2');
       expect(result.data[0].duplicateExpense.userName).toBe('Ana');
+      expect(result.data[0].expense.card).toMatchObject({
+        lastFourDigits: '1234',
+        bankName: 'Galicia',
+        tag: 'Visa',
+      });
+      expect(result.data[0].duplicateExpense.card).toMatchObject({
+        lastFourDigits: '5678',
+        bankName: 'Galicia',
+        tag: null,
+      });
       expect(result.data[0].availableActions).toEqual([
         'keep_primary',
         'keep_duplicate',

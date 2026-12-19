@@ -311,6 +311,7 @@
     "amountDiscrepancy": "Discrepancia de Monto",
     "orphanedDuplicate": "Gasto sin coincidencia en resumen",
     "possibleDuplicate": "Posible duplicado",
+    "cardLabel": "Tarjeta",
     "amountDiscrepancyDesc": "Mismo comercio y fecha encontrados en el resumen, pero los montos difieren.",
     "orphanedDuplicateDesc": "No se encontró un cargo coincidente en el resumen después de 30 días. No es un duplicado confirmado.",
     "possibleDuplicateDesc": "Estos dos gastos se parecen mucho (monto, descripción y fecha cercana). Revisalos y conservá solo el correcto.",

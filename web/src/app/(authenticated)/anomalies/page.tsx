@@ -18,6 +18,7 @@ import {
   AlertCircle,
   Check,
   Copy,
+  CreditCard,
   Link2,
   Edit2,
   Trash2,
@@ -108,6 +109,17 @@ export default function AnomaliesPage() {
     } catch {
       addToast('error', t('anomalies.duplicateResolveFailed'));
     }
+  };
+
+  const getCardLabel = (expense: AnomalyAlert['expense']) => {
+    if (!expense.card) return null;
+    const details = [expense.card.bank_name, expense.card.tag]
+      .map((value) => value?.trim())
+      .filter(Boolean)
+      .join(' · ');
+    return `${t('anomalies.cardLabel')} •••• ${expense.card.last_four_digits}${
+      details ? ` (${details})` : ''
+    }`;
   };
 
   return (
@@ -224,6 +236,15 @@ export default function AnomaliesPage() {
                                   <span>{expense.user_name}</span>
                                 </>
                               )}
+                              {getCardLabel(expense) && (
+                                <>
+                                  <span>•</span>
+                                  <span className="inline-flex items-center gap-1">
+                                    <CreditCard className="h-3.5 w-3.5" />
+                                    {getCardLabel(expense)}
+                                  </span>
+                                </>
+                              )}
                             </div>
                             <button
                               onClick={() => handleResolveDuplicate(alert, action)}
@@ -248,12 +269,21 @@ export default function AnomaliesPage() {
                       <p className="text-sm font-medium text-gray-900">
                         {alert.expense.description || alert.expense.merchant_name || t('common.unnamedExpense')}
                       </p>
-                      <div className="flex items-center gap-3 mt-1 text-xs text-gray-600">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-xs text-gray-600">
                         <span>{formatCurrency(alert.expense.amount, alert.expense.currency)}</span>
                         <span>•</span>
                         <span>{alert.expense.category_name}</span>
                         <span>•</span>
                         <span>{formatDate(alert.expense.transaction_date)}</span>
+                        {getCardLabel(alert.expense) && (
+                          <>
+                            <span>•</span>
+                            <span className="inline-flex items-center gap-1">
+                              <CreditCard className="h-3.5 w-3.5" />
+                              {getCardLabel(alert.expense)}
+                            </span>
+                          </>
+                        )}
                       </div>
 
                       {alert.reason === 'amount_discrepancy' && (

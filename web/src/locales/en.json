@@ -311,6 +311,7 @@
     "amountDiscrepancy": "Amount Discrepancy",
     "orphanedDuplicate": "Expense with no statement match",
     "possibleDuplicate": "Possible Duplicate",
+    "cardLabel": "Card",
     "amountDiscrepancyDesc": "Same merchant and date found in statement, but amounts differ.",
     "orphanedDuplicateDesc": "No matching statement charge was found after 30 days. This is not a confirmed duplicate.",
     "possibleDuplicateDesc": "These two expenses look very similar (amount, description and close dates). Review them and keep only the right one.",
