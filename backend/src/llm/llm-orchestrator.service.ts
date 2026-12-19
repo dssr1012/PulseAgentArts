@@ -52,18 +52,20 @@ export class LlmOrchestratorService {
 
 Rules:
 - TransactionType: "income" when the message says the user RECEIVED or DEPOSITED money INTO their account (e.g. "deposité", "depósito", "ingreso", "me depositaron", "me transfirieron", "me pagaron", "cobré", "acreditación", "sueldo acreditado"). Otherwise "expense" (a purchase, payment, bill, or money sent out).
-- Amount: extract the numerical amount. Handle comma as decimal separator and dots as thousands. If the amount is written in words (e.g. "cincuenta mil"), convert it to a number.
+- Amount: extract the numerical amount. Handle comma as decimal separator and dots as thousands. If the amount is written in words (e.g. "cincuenta mil", "veinte mil"), convert it to a number.
 - Currency: ARS (default), USD (if mentions dollars/usd), EUR (if mentions euros)
 - Category: match to one of these exact category names: ${availableCategories.join(', ')}
 - Description: a brief description of the transaction (what was spent, or the source of the income)
 - MerchantName: the store/business name if mentioned
-- PaymentMethod: "card" if mentions tarjeta/credito/debito, "cash" if mentions efectivo/contado
-- CardIdentifier: the card's last 4 digits or tag name if mentioned
+- PaymentMethod: "card" if mentions tarjeta/credito/debito/visa/mastercard/amex, "cash" if mentions efectivo/contado
+- CardIdentifier: the card's last 4 digits, tag name, bank name, or card brand if mentioned
 - TransactionDate: date only in YYYY-MM-DD format (no time, no timezone) if a date is mentioned (source usually DD/MM or DD/MM/YYYY), null if not
+- Installments: If this is an EXPENSE purchase paid in installments ("cuotas", e.g. "en 6 cuotas", "seis cuotas", "6 cuotas de 20000"), set installments to the number of installments (integer). Set installmentAmount to the amount of each installment and totalAmount to the total purchase amount. If the message gives the total and count (e.g. "120000 en 6 cuotas"), compute installmentAmount = total / installments. If it gives per-installment amount and count (e.g. "6 cuotas de 20000"), compute totalAmount = installmentAmount * installments. For installment purchases set amount = installmentAmount and paymentMethod = "card". Otherwise set installments, installmentAmount and totalAmount to null.
+- IMPORTANT: Do NOT set installments when the message has no "cuotas", when it is income, or when it is a card statement payment such as "pagué la tarjeta visa 50000".
 - Confidence: 0-1 how confident you are in the parsing
 
 Return ONLY valid JSON, no markdown:
-{"amount": 0, "currency": "ARS", "transactionType": "expense", "category": "", "description": "", "merchantName": "", "paymentMethod": "cash", "cardIdentifier": "", "transactionDate": null, "confidence": 0.9}`;
+{"amount": 0, "currency": "ARS", "transactionType": "expense", "category": "", "description": "", "merchantName": "", "paymentMethod": "cash", "cardIdentifier": "", "transactionDate": null, "installments": null, "installmentAmount": null, "totalAmount": null, "confidence": 0.9}`;
 
     const userPrompt = `Available cards: ${JSON.stringify(availableCards)}\n\nMessage to parse: "${text}"`;
 
@@ -78,22 +80,66 @@ Return ONLY valid JSON, no markdown:
       });
 
       const parsed = JSON.parse(response.content);
+      const transactionType = parsed.transactionType === 'income' ? 'income' : 'expense';
+      const installmentData = this.normalizeLlmInstallments(parsed, transactionType);
       return {
-        amount: this.parseLlmAmount(parsed.amount),
+        amount: installmentData?.installmentAmount ?? this.parseLlmAmount(parsed.amount),
         currency: parsed.currency || 'ARS',
         category: parsed.category || undefined,
         description: parsed.description || undefined,
         merchantName: parsed.merchantName || undefined,
-        paymentMethod: parsed.paymentMethod || 'cash',
+        paymentMethod: installmentData ? 'card' : (parsed.paymentMethod || 'cash'),
         cardIdentifier: parsed.cardIdentifier || undefined,
         transactionDate: this.normalizeDate(parsed.transactionDate),
-        transactionType: parsed.transactionType === 'income' ? 'income' : 'expense',
+        transactionType,
+        installments: installmentData?.installments,
+        installmentAmount: installmentData?.installmentAmount,
+        totalAmount: installmentData?.totalAmount,
         confidence: parseFloat(parsed.confidence) || 0,
       };
     } catch (err) {
       this.logger.error(`LLM expense parsing failed: ${err.message}`);
       return null;
     }
+  }
+
+  private normalizeLlmInstallments(
+    parsed: any,
+    transactionType: 'income' | 'expense',
+  ): { installments: number; installmentAmount: number; totalAmount: number } | null {
+    if (transactionType !== 'expense') return null;
+    if (parsed.installments === null || parsed.installments === undefined || parsed.installments === '') return null;
+
+    const installments = Number(parsed.installments);
+    if (!Number.isInteger(installments) || installments < 1 || installments > 360) return null;
+
+    const optionalAmount = (raw: any): number | null => {
+      if (raw === null || raw === undefined || raw === '') return null;
+      const value = this.parseLlmAmount(raw);
+      return Number.isFinite(value) && value > 0 ? Math.round(value * 100) / 100 : null;
+    };
+
+    const explicitInstallmentAmount = optionalAmount(parsed.installmentAmount);
+    const explicitTotalAmount = optionalAmount(parsed.totalAmount);
+    const baseAmount = optionalAmount(parsed.amount);
+
+    let installmentAmount: number | null = null;
+    let totalAmount: number | null = null;
+
+    if (explicitInstallmentAmount !== null) {
+      installmentAmount = explicitInstallmentAmount;
+      totalAmount = explicitTotalAmount ?? Math.round(installmentAmount * installments * 100) / 100;
+    } else if (explicitTotalAmount !== null) {
+      totalAmount = explicitTotalAmount;
+      installmentAmount = Math.round((totalAmount / installments) * 100) / 100;
+    } else if (baseAmount !== null) {
+      // Prompt contract: for installment purchases `amount` is the installment amount.
+      installmentAmount = baseAmount;
+      totalAmount = Math.round(baseAmount * installments * 100) / 100;
+    }
+
+    if (installmentAmount === null || totalAmount === null || installmentAmount <= 0) return null;
+    return { installments, installmentAmount, totalAmount };
   }
 
   /**
