@@ -7,8 +7,8 @@ echo "=== Deploying DEV (dev branch) ==="
 bash "$SCRIPT_DIR/ensure-dev-key.sh" "$CONTAINER" >/dev/null 2>&1 || true
 docker exec -e GIT_SSH_COMMAND="$GITSSH" "$CONTAINER" bash -c 'cd /app && git fetch origin && git checkout dev && git reset --hard origin/dev && git clean -fd'
 echo "commit: $(docker exec "$CONTAINER" git -C /app log --oneline -1)"
-docker stop "$CONTAINER"
-docker run --rm --user 1000:1000 -v pulseagentarts_dev_src:/app -w /app/backend node:22 bash -c 'npm run build'
+docker stop "$CONTAINER" >/dev/null 2>&1 || true
+docker run --rm --user 1000:1000 -v pulseagentarts_dev_src:/app -w /app/backend node:22 bash -c 'npx prisma generate && npm run build'
 docker start "$CONTAINER"
 for i in $(seq 1 12); do
   sleep 3
