@@ -83,6 +83,7 @@ enum CardMode {
 enum AlertType {
   amount_discrepancy
   orphaned_duplicate
+  possible_duplicate
 }
 
 enum Severity {
@@ -99,6 +100,8 @@ enum ResolutionAction {
   associated
   edited
   discarded
+  duplicate_kept
+  not_duplicate
 }
 
 enum PlanStatus {
@@ -279,7 +282,8 @@ model Transaction {
   category           Category           @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   card               CreditCard?        @relation(fields: [cardId], references: [id], onDelete: SetNull)
   recurringTransaction RecurringTransaction? @relation(fields: [recurringTransactionId], references: [id], onDelete: SetNull)
-  anomalyAlerts      AnomalyAlert[]
+  anomalyAlerts      AnomalyAlert[]    @relation("AnomalyPrimaryTransaction")
+  duplicateAnomalyAlerts AnomalyAlert[] @relation("AnomalyDuplicateTransaction")
   matchedStatementItems StatementItem[]
 
   @@index([groupId, transactionDate])
@@ -673,23 +677,26 @@ model DomesticPayment {
 // ============================================================
 
 model AnomalyAlert {
-  id               String          @id @default(uuid())
-  groupId          String          @map("group_id")
-  transactionId    String?         @map("transaction_id")
-  statementItemId String?         @map("statement_item_id")
-  alertType        AlertType       @map("alert_type")
-  severity         Severity
-  status           AlertStatus     @default(open)
-  resolutionAction ResolutionAction? @map("resolution_action")
-  createdAt        DateTime        @default(now()) @map("created_at")
-  updatedAt        DateTime        @updatedAt @map("updated_at")
+  id                     String           @id @default(uuid())
+  groupId                String           @map("group_id")
+  transactionId          String?          @map("transaction_id")
+  duplicateTransactionId String?          @map("duplicate_transaction_id")
+  statementItemId        String?          @map("statement_item_id")
+  alertType              AlertType        @map("alert_type")
+  severity               Severity
+  status                 AlertStatus      @default(open)
+  resolutionAction       ResolutionAction? @map("resolution_action")
+  createdAt              DateTime         @default(now()) @map("created_at")
+  updatedAt              DateTime         @updatedAt @map("updated_at")
 
-  group            FamilyGroup     @relation(fields: [groupId], references: [id], onDelete: Cascade)
-  transaction      Transaction?    @relation(fields: [transactionId], references: [id], onDelete: SetNull)
-  statementItem    StatementItem?  @relation(fields: [statementItemId], references: [id], onDelete: SetNull)
+  group                FamilyGroup     @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  transaction          Transaction?    @relation("AnomalyPrimaryTransaction", fields: [transactionId], references: [id], onDelete: SetNull)
+  duplicateTransaction Transaction?    @relation("AnomalyDuplicateTransaction", fields: [duplicateTransactionId], references: [id], onDelete: SetNull)
+  statementItem        StatementItem?  @relation(fields: [statementItemId], references: [id], onDelete: SetNull)
 
   @@index([groupId, status])
   @@index([transactionId])
+  @@index([duplicateTransactionId])
   @@index([severity])
   @@map("anomaly_alerts")
 }

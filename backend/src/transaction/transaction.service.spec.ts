@@ -8,6 +8,7 @@ import { TransactionService } from './transaction.service';
 import { PrismaService } from '../common/prisma.service';
 import { RedisService } from '../common/redis.service';
 import { CategorySuggestionService } from '../category/category-suggestion.service';
+import { AnomalyService } from '../anomaly/anomaly.service';
 
 describe('TransactionService', () => {
   let service: TransactionService;
@@ -82,6 +83,12 @@ describe('TransactionService', () => {
             learnRule: jest.fn().mockResolvedValue(true),
             suggestCategory: jest.fn().mockResolvedValue(null),
             suggestCategories: jest.fn().mockResolvedValue([]),
+          },
+        },
+        {
+          provide: AnomalyService,
+          useValue: {
+            detectPossibleDuplicatesForTransaction: jest.fn().mockResolvedValue(undefined),
           },
         },
       ],

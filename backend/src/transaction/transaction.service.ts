@@ -8,6 +8,7 @@ import {
 import { PrismaService } from '../common/prisma.service';
 import { RedisService } from '../common/redis.service';
 import { CategorySuggestionService } from '../category/category-suggestion.service';
+import { AnomalyService } from '../anomaly/anomaly.service';
 import {
   CreateExpenseDto,
   UpdateExpenseDto,
@@ -23,6 +24,7 @@ export class TransactionService {
     private prisma: PrismaService,
     private redis: RedisService,
     private categorySuggestionService: CategorySuggestionService,
+    private anomalyService: AnomalyService,
   ) {}
 
   async createExpense(userId: string, circleId: string, dto: CreateExpenseDto) {
@@ -115,6 +117,15 @@ export class TransactionService {
         });
       } catch (err) {
         this.logger.warn(`Failed to learn category rule from expense: ${err.message}`);
+      }
+
+      try {
+        await this.anomalyService.detectPossibleDuplicatesForTransaction(
+          circleId,
+          transaction.id,
+        );
+      } catch (err) {
+        this.logger.warn(`Failed to detect possible duplicate expenses: ${err.message}`);
       }
     }
 
@@ -362,9 +373,12 @@ export class TransactionService {
       },
     });
 
-    // Resolve anomaly alert if exists
+    // Resolve anomaly alert if exists (on either side of a duplicate pair)
     await this.prisma.anomalyAlert.updateMany({
-      where: { transactionId: expenseId, status: 'open' },
+      where: {
+        status: 'open',
+        OR: [{ transactionId: expenseId }, { duplicateTransactionId: expenseId }],
+      },
       data: { status: 'resolved', resolutionAction: 'edited' },
     });
 
@@ -412,9 +426,11 @@ export class TransactionService {
     }
 
     await this.prisma.$transaction(async (tx) => {
-      // Resolve anomaly alerts
+      // Resolve anomaly alerts on either side of a duplicate pair
       await tx.anomalyAlert.updateMany({
-        where: { transactionId: expenseId },
+        where: {
+          OR: [{ transactionId: expenseId }, { duplicateTransactionId: expenseId }],
+        },
         data: { status: 'resolved', resolutionAction: 'discarded' },
       });
 
@@ -593,7 +609,16 @@ export class TransactionService {
       });
     }
 
-    await this.prisma.transaction.delete({ where: { id: expenseId } });
+    await this.prisma.$transaction(async (tx) => {
+      await tx.anomalyAlert.updateMany({
+        where: {
+          OR: [{ transactionId: expenseId }, { duplicateTransactionId: expenseId }],
+        },
+        data: { status: 'resolved', resolutionAction: 'discarded' },
+      });
+
+      await tx.transaction.delete({ where: { id: expenseId } });
+    });
   }
 
   private formatTransaction(tx: any) {
