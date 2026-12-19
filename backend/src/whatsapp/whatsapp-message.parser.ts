@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { parseAmount } from '../common/amount.util';
 
 export interface ParsedExpenseMessage {
   amount: number;
@@ -103,39 +104,18 @@ export class WhatsappMessageParser {
     for (const pattern of patterns) {
       const match = text.match(pattern);
       if (match) {
-        const parsed = this.parseAmount(match[1]);
+        const parsed = parseAmount(match[1]);
         if (parsed !== null && parsed > 0) return parsed;
       }
     }
 
     const bareNumber = text.match(/^([\d.,]+)\s+/);
     if (bareNumber) {
-      const parsed = this.parseAmount(bareNumber[1]);
+      const parsed = parseAmount(bareNumber[1]);
       if (parsed !== null && parsed > 0) return parsed;
     }
 
     return null;
-  }
-
-  private parseAmount(raw: string): number | null {
-    let cleaned = raw.replace(/\s/g, '');
-    if (cleaned.includes('.') && cleaned.includes(',')) {
-      cleaned = cleaned.replace(/\./g, '').replace(',', '.');
-    } else if (cleaned.includes(',')) {
-      const parts = cleaned.split(',');
-      if (parts.length === 2 && parts[1].length <= 2) {
-        cleaned = cleaned.replace(',', '.');
-      } else {
-        cleaned = cleaned.replace(/,/g, '');
-      }
-    } else if (cleaned.includes('.')) {
-      const parts = cleaned.split('.');
-      if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3)) {
-        cleaned = cleaned.replace(/\./g, '');
-      }
-    }
-    const num = parseFloat(cleaned);
-    return isNaN(num) ? null : num;
   }
 
   private extractDescription(original: string, amount: number, isIncome: boolean): string {
