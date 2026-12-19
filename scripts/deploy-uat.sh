@@ -4,6 +4,8 @@ set -euo pipefail
 # Builds from the git clone at /home/Git/PulseAgentArts and restarts pulse-backend-sec.
 # Never copies files between environments; source of truth is git.
 CONTAINER=pulse-backend-sec
+WEB_CONTAINER=pulse-web-sec
+WEB_VOLUME=pulseagentarts_uat_src
 REPO=/home/Git/PulseAgentArts
 BRANCH="${1:-dev}"
 
@@ -16,9 +18,18 @@ git reset --hard "origin/$BRANCH"
 # logs, nginx confs) that live untracked in the bind-mounted directory.
 echo "commit: $(git log --oneline -1)"
 
-docker stop "$CONTAINER"
-docker run --rm --user 1000:1000 -v "$REPO/backend":/app -w /app node:22 bash -c 'npm run build'
+docker stop "$CONTAINER" >/dev/null 2>&1 || true
+docker run --rm --user 1000:1000 --network pulseagentarts_default \
+  -v "$REPO/backend":/app -w /app node:22 \
+  bash -c 'npx prisma generate && npx prisma db push && npm run build'
 docker start "$CONTAINER"
+
+# Deploy web source from the same git ref into its UAT source volume (tracked
+# files only; runtime files such as .env.local and .next are preserved).
+docker run --rm --user 1000:1000 \
+  -v "$REPO":/src:ro -v "$WEB_VOLUME":/app node:22 \
+  bash -c 'git -c safe.directory=/src -C /src archive HEAD | tar -x -C /app'
+docker restart "$WEB_CONTAINER" >/dev/null
 
 for i in $(seq 1 15); do
   sleep 3
