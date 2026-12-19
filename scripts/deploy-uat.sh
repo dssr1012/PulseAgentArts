@@ -19,8 +19,14 @@ git reset --hard "origin/$BRANCH"
 echo "commit: $(git log --oneline -1)"
 
 docker stop "$CONTAINER" >/dev/null 2>&1 || true
+DB_ENV_FILE="$(mktemp)"
+trap 'rm -f "$DB_ENV_FILE"' EXIT
+docker inspect "$CONTAINER" --format '{{range .Config.Env}}{{println .}}{{end}}' \
+  | grep '^DATABASE_URL=' > "$DB_ENV_FILE" || true
+if [ ! -s "$DB_ENV_FILE" ]; then echo "DATABASE_URL not found in $CONTAINER env"; exit 1; fi
+chmod 600 "$DB_ENV_FILE"
 docker run --rm --user 1000:1000 --network pulseagentarts_default \
-  -v "$REPO/backend":/app -w /app node:22 \
+  --env-file "$DB_ENV_FILE" -v "$REPO/backend":/app -w /app node:22 \
   bash -c 'npx prisma generate && npx prisma db push && npm run build'
 docker start "$CONTAINER"
 
