@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../common/prisma.service';
+import { extractLastAmount } from '../common/amount.util';
 import { TransactionService } from '../transaction/transaction.service';
 import { CategorySuggestionService, CategoryDescriptor } from '../category/category-suggestion.service';
 import { WhatsappMessageParser, ParsedExpenseMessage } from './whatsapp-message.parser';
@@ -770,14 +771,10 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
     const lower = text.toLowerCase().trim();
     if (!lower.startsWith("pago") && !lower.startsWith("pague") && !lower.startsWith("pagu\u00e9")) return null;
 
-    // Extract amount — look for a number (Argentine format: dots as thousands separator)
-    const amountMatch = text.match(/(\d[\d.]*\d|\d)/g);
-    if (!amountMatch) return null;
-
-    // Take the last number found (most likely the amount, not the card digits)
-    const rawAmount = amountMatch[amountMatch.length - 1];
-    const amount = parseFloat(rawAmount.replace(/\./g, ""));
-    if (!amount || amount < 1) return null;
+    // Extract the last amount-like token. Accept both decimal formats:
+    // 1931508.44 (dot decimal) and 1.931.508,44 (Argentine thousands/decimal).
+    const amount = extractLastAmount(text);
+    if (amount === null || amount < 1) return null;
 
     // Try to find the card by tag or bank name in the message
     const cards = await this.prisma.creditCard.findMany({
