@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/commo
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../common/prisma.service';
 import { extractLastAmount } from '../common/amount.util';
+import { normalizePaymentMethod } from '../common/payment-method.util';
 import { TransactionService } from '../transaction/transaction.service';
 import { CategorySuggestionService, CategoryDescriptor } from '../category/category-suggestion.service';
 import { WhatsappMessageParser, ParsedExpenseMessage } from './whatsapp-message.parser';
@@ -463,7 +464,7 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
           amount: visionParsed.amount,
           description: visionParsed.description || 'Gasto desde foto',
           currency: visionParsed.currency,
-          paymentMethod: visionParsed.paymentMethod || 'cash',
+          paymentMethod: normalizePaymentMethod(visionParsed.paymentMethod),
           cardIdentifier: visionParsed.cardIdentifier,
           categoryName: visionParsed.category,
           merchantName: visionParsed.merchantName,
@@ -505,7 +506,7 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
               amount: llmHasInstallments ? llmParsed.installmentAmount! : llmParsed.amount,
               description: llmParsed.description || 'Gasto WhatsApp',
               currency: llmParsed.currency,
-              paymentMethod: llmHasInstallments ? 'card' : (llmParsed.paymentMethod || 'cash'),
+              paymentMethod: llmHasInstallments ? 'card' : normalizePaymentMethod(llmParsed.paymentMethod),
               cardIdentifier: llmParsed.cardIdentifier,
               categoryName: llmParsed.category,
               merchantName: llmParsed.merchantName,

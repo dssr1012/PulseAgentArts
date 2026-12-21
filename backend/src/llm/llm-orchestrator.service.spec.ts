@@ -109,4 +109,45 @@ describe('LlmOrchestratorService.parseExpenseMessage installments', () => {
     expect(parsed?.installmentAmount).toBeUndefined();
     expect(parsed?.totalAmount).toBeUndefined();
   });
+
+  it.each(['transfer', 'debit', 'credit'])(
+    'normalizes LLM payment method %p to cash',
+    async (paymentMethod) => {
+      huaweiLlm.chat.mockResolvedValue({
+        content: JSON.stringify({
+          amount: 16400,
+          currency: 'ARS',
+          transactionType: 'expense',
+          description: 'Carnicería',
+          paymentMethod,
+          confidence: 0.95,
+        }),
+        tokensUsed: 80,
+      });
+
+      const parsed = await service.parseExpenseMessage('carniceria 16400', [], []);
+
+      expect(parsed?.paymentMethod).toBe('cash');
+    },
+  );
+
+  it.each(['transfer', 'debit', 'credit'])(
+    'normalizes comprobante payment method %p to cash',
+    async (paymentMethod) => {
+      huaweiLlm.chat.mockResolvedValue({
+        content: JSON.stringify({
+          amount: 16400,
+          currency: 'ARS',
+          description: 'Carnicería',
+          paymentMethod,
+          confidence: 0.95,
+        }),
+        tokensUsed: 80,
+      });
+
+      const parsed = await service.parseComprobanteText('carniceria 16400', 'comprobante.pdf', [], []);
+
+      expect(parsed?.paymentMethod).toBe('cash');
+    },
+  );
 });
