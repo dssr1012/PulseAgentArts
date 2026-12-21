@@ -7,6 +7,7 @@ import {
   MODEL_ROUTING,
   ParsedExpenseFromLlm,
 } from './llm.interface';
+import { normalizePaymentMethod } from '../common/payment-method.util';
 
 @Injectable()
 export class LlmOrchestratorService {
@@ -57,7 +58,7 @@ Rules:
 - Category: match to one of these exact category names: ${availableCategories.join(', ')}
 - Description: a brief description of the transaction (what was spent, or the source of the income)
 - MerchantName: the store/business name if mentioned
-- PaymentMethod: "card" if mentions tarjeta/credito/debito/visa/mastercard/amex, "cash" if mentions efectivo/contado
+- PaymentMethod: must be exactly "card" or "cash". Use "card" if mentions tarjeta/credito/debito/visa/mastercard/amex; otherwise "cash". Never return values such as "transfer", "debit" or "credit".
 - CardIdentifier: the card's last 4 digits, tag name, bank name, or card brand if mentioned
 - TransactionDate: date only in YYYY-MM-DD format (no time, no timezone) if a date is mentioned (source usually DD/MM or DD/MM/YYYY), null if not
 - Installments: If this is an EXPENSE purchase paid in installments ("cuotas", e.g. "en 6 cuotas", "seis cuotas", "6 cuotas de 20000"), set installments to the number of installments (integer). Set installmentAmount to the amount of each installment and totalAmount to the total purchase amount. If the message gives the total and count (e.g. "120000 en 6 cuotas"), compute installmentAmount = total / installments. If it gives per-installment amount and count (e.g. "6 cuotas de 20000"), compute totalAmount = installmentAmount * installments. For installment purchases set amount = installmentAmount and paymentMethod = "card". Otherwise set installments, installmentAmount and totalAmount to null.
@@ -88,7 +89,7 @@ Return ONLY valid JSON, no markdown:
         category: parsed.category || undefined,
         description: parsed.description || undefined,
         merchantName: parsed.merchantName || undefined,
-        paymentMethod: installmentData ? 'card' : (parsed.paymentMethod || 'cash'),
+        paymentMethod: installmentData ? 'card' : normalizePaymentMethod(parsed.paymentMethod),
         cardIdentifier: parsed.cardIdentifier || undefined,
         transactionDate: this.normalizeDate(parsed.transactionDate),
         transactionType,
@@ -187,7 +188,7 @@ Rules:
 - Category: match the vendor/service to one of these exact category names: ${availableCategories.join(', ')}
 - Description: short description of what was paid (e.g. "Factura Edesur noviembre", "Compra MercadoLibre")
 - MerchantName: the company/service name (e.g. Edesur, Movistar, Coto, MercadoLibre)
-- PaymentMethod: "card" only if the document clearly indicates card payment, otherwise "cash"
+- PaymentMethod: must be exactly "card" or "cash". Use "card" only if the document clearly indicates card payment; otherwise "cash". A bank/wire transfer receipt must NOT use "transfer" (or debit/credit/other values); use "cash".
 - CardIdentifier: card last 4 digits or tag if the document mentions it
 - TransactionDate: payment/invoice date as date-only YYYY-MM-DD (no time, no timezone), source format usually DD/MM/YYYY, null if not found
 - IsBankTransfer: true ONLY if this is a bank/wire transfer receipt (mentions "transferencia", CBU/CVU, alias, cuenta destino, importe transferido). Otherwise false
@@ -219,7 +220,7 @@ Return ONLY valid JSON, no markdown:
         category: parsed.category || undefined,
         description: parsed.description || undefined,
         merchantName: parsed.merchantName || undefined,
-        paymentMethod: parsed.paymentMethod || 'cash',
+        paymentMethod: normalizePaymentMethod(parsed.paymentMethod),
         cardIdentifier: parsed.cardIdentifier || undefined,
         transactionDate: this.normalizeDate(parsed.transactionDate),
         isBankTransfer: parsed.isBankTransfer === true,

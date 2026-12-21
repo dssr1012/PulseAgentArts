@@ -2,6 +2,7 @@ import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import * as crypto from "crypto";
 import { ParsedExpenseFromLlm } from "../llm/llm.interface";
+import { normalizePaymentMethod } from "../common/payment-method.util";
 
 @Injectable()
 export class VisionService {
@@ -59,7 +60,7 @@ Rules:
 - Category: match to one of these exact category names: ${availableCategories.join(", ")}
 - Description: a brief description of what was purchased (e.g. "Supermercado", "Farmacia", "Restaurant")
 - MerchantName: the store/business name from the receipt
-- PaymentMethod: "card" if receipt shows tarjeta/credito/debito, "cash" if efectivo/contado
+- PaymentMethod: must be exactly "card" or "cash". Use "card" only if the receipt shows tarjeta/credito/debito; otherwise "cash". A bank/wire transfer receipt must NOT use "transfer" (or debit/credit/other values); use "cash".
 - CardIdentifier: the card's last 4 digits if visible on the receipt
 - TransactionDate: ISO date string if date is visible (DD/MM/YYYY or DD/MM/YY format), null if not
 - IsBankTransfer: true ONLY if this is a bank/wire transfer receipt (mentions "transferencia", CBU/CVU, alias, cuenta destino, importe transferido). Otherwise false
@@ -113,7 +114,7 @@ Return ONLY valid JSON, no markdown:
         category: parsed.category || undefined,
         description: parsed.description || undefined,
         merchantName: parsed.merchantName || undefined,
-        paymentMethod: parsed.paymentMethod || "cash",
+        paymentMethod: normalizePaymentMethod(parsed.paymentMethod),
         cardIdentifier: parsed.cardIdentifier || undefined,
         transactionDate: this.parseDate(parsed.transactionDate),
         isBankTransfer: parsed.isBankTransfer === true,

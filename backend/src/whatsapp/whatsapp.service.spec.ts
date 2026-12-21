@@ -3,6 +3,7 @@ import { WhatsappMessageParser } from './whatsapp-message.parser';
 
 jest.mock('@whiskeysockets/baileys', () => ({
   normalizeMessageContent: (message: any) => message,
+  downloadMediaMessage: jest.fn().mockResolvedValue(Buffer.from('image')),
 }));
 
 describe('WhatsappService category resolution', () => {
@@ -528,6 +529,102 @@ describe('WhatsappService installment purchases', () => {
     });
     expect(tx.recurringTransaction.create).toHaveBeenCalledTimes(1);
     expect(tx.transaction.create).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('WhatsappService vision payment method normalization', () => {
+  let service: WhatsappService;
+  let prisma: any;
+  let transactionService: any;
+  let sendMessage: jest.Mock;
+
+  const visionResult = (paymentMethod: unknown) => ({
+    amount: 16400,
+    currency: 'ARS',
+    category: 'Alimentación',
+    description: 'Carnicería',
+    merchantName: 'Carnicería',
+    paymentMethod,
+    transactionDate: '2026-12-19T00:00:00.000Z',
+    transactionType: 'expense',
+    confidence: 0.95,
+  });
+
+  const sendImage = () =>
+    (service as any).handleMessage('user-1', {
+      type: 'notify',
+      messages: [
+        {
+          key: { remoteJid: 'group-1', fromMe: false },
+          message: { imageMessage: { mimetype: 'image/jpeg', caption: '' } },
+        },
+      ],
+    });
+
+  beforeEach(() => {
+    prisma = {
+      whatsappGroup: {
+        findMany: jest.fn().mockResolvedValue([{ groupJid: 'group-1', groupName: 'Gastos' }]),
+      },
+      user: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'user-1',
+          circleMemberships: [{ groupId: 'circle-1' }],
+        }),
+      },
+      category: { findMany: jest.fn().mockResolvedValue([{ name: 'Alimentación' }]) },
+      creditCard: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    sendMessage = jest.fn().mockResolvedValue({});
+    transactionService = { createExpense: jest.fn().mockResolvedValue({ id: 'tx-1' }) };
+
+    service = Object.create(WhatsappService.prototype);
+    (service as any).prisma = prisma;
+    (service as any).logger = {
+      warn: jest.fn(),
+      log: jest.fn(),
+      error: jest.fn(),
+      debug: jest.fn(),
+    };
+    (service as any).sessions = new Map([
+      ['user-1', { status: 'connected', sock: { sendMessage } }],
+    ]);
+    (service as any).transactionService = transactionService;
+    (service as any).visionService = { extractExpense: jest.fn() };
+    (service as any).messageParser = new WhatsappMessageParser();
+    (service as any).resolveCategory = jest.fn().mockResolvedValue('cat-1');
+  });
+
+  it.each(['transfer', 'debit', 'credit'])(
+    'persists vision payment method %p as cash without throwing',
+    async (paymentMethod) => {
+      (service as any).visionService.extractExpense.mockResolvedValue(visionResult(paymentMethod));
+
+      await expect(sendImage()).resolves.toBeUndefined();
+
+      expect(transactionService.createExpense).toHaveBeenCalledTimes(1);
+      expect(transactionService.createExpense).toHaveBeenCalledWith(
+        'user-1',
+        'circle-1',
+        expect.objectContaining({ amount: 16400, paymentMethod: 'cash' }),
+      );
+      expect(sendMessage).toHaveBeenCalledWith('group-1', {
+        text: expect.stringContaining('Gasto cargado'),
+      });
+    },
+  );
+
+  it('persists vision card as card', async () => {
+    prisma.creditCard.findMany.mockResolvedValue([{ id: 'card-1' }]);
+    (service as any).visionService.extractExpense.mockResolvedValue(visionResult('card'));
+
+    await expect(sendImage()).resolves.toBeUndefined();
+
+    expect(transactionService.createExpense).toHaveBeenCalledWith(
+      'user-1',
+      'circle-1',
+      expect.objectContaining({ paymentMethod: 'card', cardId: 'card-1' }),
+    );
   });
 });
 
