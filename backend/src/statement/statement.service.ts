@@ -14,12 +14,19 @@ import { StatementPasswordCrypto } from '../common/statement-password.crypto';
 import { AnomalyService } from '../anomaly/anomaly.service';
 import { CategorySuggestionService } from '../category/category-suggestion.service';
 import { AcceptItemsDto, ReportFraudDto } from './dto/statement.dto';
+import {
+  areDescriptorsSimilar,
+  stripInstallmentSuffix,
+} from '../common/duplicate-text.util';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
 
 const MATCH_DATE_TOLERANCE_DAYS = 3;
 const MATCH_AMOUNT_TOLERANCE = 0.01;
+const INSTALLMENT_MATCH_DATE_TOLERANCE_DAYS = 45;
+const INSTALLMENT_MATCH_RELATIVE_TOLERANCE = 0.005;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class StatementService {
@@ -351,6 +358,144 @@ export class StatementService {
     };
   }
 
+  private isInstallmentItem(item: any): boolean {
+    return (
+      Number.isInteger(item?.installmentNumber) &&
+      Number.isInteger(item?.totalInstallments) &&
+      item.installmentNumber >= 1 &&
+      item.totalInstallments >= item.installmentNumber
+    );
+  }
+
+  private isInstallmentAmountCompatible(first: number, second: number): boolean {
+    if (!Number.isFinite(first) || !Number.isFinite(second)) return false;
+    const diff = Math.abs(first - second);
+    if (diff <= MATCH_AMOUNT_TOLERANCE) return true;
+    const max = Math.max(Math.abs(first), Math.abs(second));
+    return max > 0 && diff / max <= INSTALLMENT_MATCH_RELATIVE_TOLERANCE;
+  }
+
+  private descriptorCandidates(source: any): string[] {
+    const values = [source?.merchantName, source?.description]
+      .filter((value): value is string => typeof value === 'string' && value.trim().length > 0);
+    return Array.from(new Set(values));
+  }
+
+  private isDescriptorCompatible(itemDescription: string, candidates: any[]): boolean {
+    return candidates.some((candidate) =>
+      this.descriptorCandidates(candidate).some((descriptor) =>
+        areDescriptorsSimilar(itemDescription, descriptor),
+      ),
+    );
+  }
+
+  private isInstallmentDateCompatible(
+    transactionDate: Date,
+    itemDate: Date,
+    closeDate?: Date | null,
+  ): boolean {
+    const itemDiffDays = Math.abs(transactionDate.getTime() - itemDate.getTime()) / DAY_MS;
+    if (itemDiffDays <= INSTALLMENT_MATCH_DATE_TOLERANCE_DAYS) return true;
+    if (closeDate) {
+      const closeDiffDays = Math.abs(transactionDate.getTime() - new Date(closeDate).getTime()) / DAY_MS;
+      if (closeDiffDays <= INSTALLMENT_MATCH_DATE_TOLERANCE_DAYS) return true;
+    }
+    return false;
+  }
+
+  private matchesInstallmentCandidate(
+    item: any,
+    cardId: string,
+    expense: any,
+    closeDate?: Date | null,
+  ): boolean {
+    if (!expense?.cardId || expense.cardId !== cardId) return false;
+    if (expense.installmentNumber !== item.installmentNumber) return false;
+    const totalInstallments = expense.recurringTransaction?.totalInstallments;
+    if (totalInstallments == null || totalInstallments !== item.totalInstallments) return false;
+
+    const eligibleStatus =
+      expense.confirmationStatus === 'confirmed' ||
+      (expense.confirmationStatus === 'pending_confirmation' && expense.source === 'recurring');
+    if (!eligibleStatus) return false;
+
+    if (expense.currency !== item.currency) return false;
+    if (!this.isInstallmentAmountCompatible(Number(expense.amount), Number(item.amount))) return false;
+    if (
+      !this.isDescriptorCompatible(item.description, [
+        expense,
+        expense.recurringTransaction,
+      ])
+    ) {
+      return false;
+    }
+    if (
+      !this.isInstallmentDateCompatible(
+        new Date(expense.transactionDate),
+        new Date(item.date),
+        closeDate,
+      )
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  private findBestExpenseMatch(
+    item: any,
+    statement: any,
+    existingExpenses: any[],
+    alreadyLinkedExpenseIds: Set<string>,
+    existingExpensesById: Map<string, any>,
+  ): any | null {
+    if (item.matchedTransactionId) {
+      const alreadyLinked = existingExpensesById.get(item.matchedTransactionId);
+      if (alreadyLinked) return alreadyLinked;
+    }
+
+    if (this.isInstallmentItem(item)) {
+      let bestMatch: any | null = null;
+      let bestDateDist = Infinity;
+      for (const expense of existingExpenses) {
+        if (alreadyLinkedExpenseIds.has(expense.id)) continue;
+        if (!this.matchesInstallmentCandidate(item, statement.cardId, expense, statement.closeDate)) {
+          continue;
+        }
+        const dateDiffDays =
+          Math.abs(new Date(expense.transactionDate).getTime() - new Date(item.date).getTime()) / DAY_MS;
+        if (dateDiffDays < bestDateDist) {
+          bestDateDist = dateDiffDays;
+          bestMatch = expense;
+        }
+      }
+      return bestMatch;
+    }
+
+    const itemDate = new Date(item.date);
+    const itemAmount = Number(item.amount);
+    let bestMatch: any | null = null;
+    let bestDateDist = Infinity;
+
+    for (const expense of existingExpenses) {
+      if (expense.confirmationStatus !== 'confirmed') continue;
+      if (alreadyLinkedExpenseIds.has(expense.id)) continue;
+      if (expense.currency !== item.currency) continue;
+
+      const amountDiff = Math.abs(Number(expense.amount) - itemAmount);
+      if (amountDiff > MATCH_AMOUNT_TOLERANCE) continue;
+
+      const dateDiffMs = Math.abs(new Date(expense.transactionDate).getTime() - itemDate.getTime());
+      const dateDiffDays = dateDiffMs / DAY_MS;
+      if (dateDiffDays > MATCH_DATE_TOLERANCE_DAYS) continue;
+
+      if (dateDiffDays < bestDateDist) {
+        bestDateDist = dateDiffDays;
+        bestMatch = expense;
+      }
+    }
+    return bestMatch;
+  }
+
   async reconcileStatement(previewId: string, circleId: string) {
     const statement = await this.prisma.cardStatement.findUnique({
       where: { id: previewId },
@@ -374,11 +519,31 @@ export class StatementService {
       });
     }
 
+    const alreadyLinkedExpenseIds = new Set(
+      (await this.prisma.statementItem.findMany({
+        where: { matchedTransactionId: { not: null } },
+        select: { matchedTransactionId: true },
+      })).map((si) => si.matchedTransactionId!),
+    );
+    const linkedIdsInCurrentStatement = statement.items
+      .map((item: any) => item.matchedTransactionId)
+      .filter((id: any): id is string => Boolean(id));
+
     const existingExpenses = await this.prisma.transaction.findMany({
       where: {
         groupId: circleId,
         type: 'expense',
-        confirmationStatus: 'confirmed',
+        OR: [
+          { confirmationStatus: 'confirmed' },
+          {
+            confirmationStatus: 'pending_confirmation',
+            source: 'recurring',
+            installmentNumber: { not: null },
+          },
+          ...(linkedIdsInCurrentStatement.length > 0
+            ? [{ id: { in: linkedIdsInCurrentStatement } }]
+            : []),
+        ],
       },
       select: {
         id: true,
@@ -386,18 +551,26 @@ export class StatementService {
         currency: true,
         transactionDate: true,
         description: true,
+        merchantName: true,
         categoryId: true,
         paymentMethod: true,
         cardId: true,
         source: true,
+        confirmationStatus: true,
+        installmentNumber: true,
+        recurringTransactionId: true,
+        recurringTransaction: {
+          select: {
+            id: true,
+            totalInstallments: true,
+            merchantName: true,
+            description: true,
+          },
+        },
       },
     });
-
-    const alreadyLinkedExpenseIds = new Set(
-      (await this.prisma.statementItem.findMany({
-        where: { matchedTransactionId: { not: null } },
-        select: { matchedTransactionId: true },
-      })).map((si) => si.matchedTransactionId!),
+    const existingExpensesById = new Map(
+      existingExpenses.map((expense: any) => [expense.id, expense]),
     );
 
     let suggestions: Array<{ categoryId: string } | null> = statement.items.map(() => null);
@@ -414,30 +587,14 @@ export class StatementService {
     }
 
     const reconciledItems = statement.items.map((item, index) => {
-      const itemDate = new Date(item.date);
       const itemAmount = Number(item.amount);
-
-      let bestMatch: typeof existingExpenses[0] | null = null;
-      let bestDateDist = Infinity;
-
-      for (const expense of existingExpenses) {
-        if (alreadyLinkedExpenseIds.has(expense.id)) continue;
-        if (expense.currency !== item.currency) continue;
-
-        const amountDiff = Math.abs(Number(expense.amount) - itemAmount);
-        if (amountDiff > MATCH_AMOUNT_TOLERANCE) continue;
-
-        const dateDiffMs = Math.abs(
-          new Date(expense.transactionDate).getTime() - itemDate.getTime(),
-        );
-        const dateDiffDays = dateDiffMs / (1000 * 60 * 60 * 24);
-        if (dateDiffDays > MATCH_DATE_TOLERANCE_DAYS) continue;
-
-        if (dateDiffDays < bestDateDist) {
-          bestDateDist = dateDiffDays;
-          bestMatch = expense;
-        }
-      }
+      const bestMatch = this.findBestExpenseMatch(
+        item,
+        statement,
+        existingExpenses,
+        alreadyLinkedExpenseIds,
+        existingExpensesById,
+      );
 
       return {
         id: item.id,
@@ -563,6 +720,7 @@ export class StatementService {
     });
 
     const createdExpenseIds: string[] = [];
+    const reconciledExpenseIds: string[] = [];
     const learnedRules: Array<{ categoryId: string; description: string }> = [];
 
     await this.prisma.$transaction(async (tx) => {
@@ -570,57 +728,172 @@ export class StatementService {
         const stmtItem = selectedItems.find((si) => si.id === acceptItem.statementItemId);
         if (!stmtItem) continue;
 
+        // Already reconciled with a transaction on a previous run: do not duplicate.
+        if ((stmtItem as any).matchedTransactionId) continue;
+
         const categoryId = acceptItem.categoryId || defaultCategory?.id || '';
 
         let recurringTransactionId: string | undefined = undefined;
         let installmentNumber: number | undefined = undefined;
+        let reconciledExistingExpense: any | null = null;
 
-        if (stmtItem.installmentNumber && stmtItem.totalInstallments) {
-          installmentNumber = stmtItem.installmentNumber;
-          const totalInstallments = stmtItem.totalInstallments;
-          const baseMerchant = stmtItem.description.replace(/\s+Cuota\s+\d+\s*\/\s*\d+/i, '').trim();
+        if (this.isInstallmentItem(stmtItem)) {
+          const installment = stmtItem.installmentNumber as number;
+          const totalInstallments = stmtItem.totalInstallments as number;
+          installmentNumber = installment;
+          const baseMerchant = stripInstallmentSuffix(stmtItem.description);
           const itemAmount = Number(stmtItem.amount);
           const itemDate = new Date(stmtItem.date);
           const dayOfMonth = itemDate.getDate();
 
-          let recurringTx = await tx.recurringTransaction.findFirst({
+          const candidatePlans = await tx.recurringTransaction.findMany({
             where: {
               groupId: circleId,
-              merchantName: baseMerchant,
-              amount: stmtItem.amount,
               cardId: statement.cardId,
               totalInstallments,
+              type: 'expense',
             },
           });
+          const matchingPlans = candidatePlans.filter(
+            (plan: any) =>
+              (!plan.currency || plan.currency === stmtItem.currency) &&
+              this.isInstallmentAmountCompatible(Number(plan.amount), itemAmount) &&
+              this.isDescriptorCompatible(stmtItem.description, [plan]),
+          );
 
-          if (recurringTx) {
-            const newCurrent = Math.max(recurringTx.currentInstallment ?? 0, installmentNumber);
+          let matchedPlan: any = null;
+          let existingInstallmentTx: any = null;
+
+          for (const plan of matchingPlans) {
+            const planTransactions = await tx.transaction.findMany({
+              where: {
+                groupId: circleId,
+                type: 'expense',
+                recurringTransactionId: plan.id,
+                installmentNumber: installment,
+              },
+              include: {
+                matchedStatementItems: { select: { id: true } },
+              },
+            });
+
+            const candidateTx = (planTransactions ?? []).find((candidate: any) => {
+              if (candidate.installmentNumber !== installment) return false;
+              if (candidate.cardId && candidate.cardId !== statement.cardId) return false;
+              const linkedItems = candidate.matchedStatementItems ?? [];
+              if (linkedItems.some((linked: any) => linked.id && linked.id !== stmtItem.id)) {
+                return false;
+              }
+              if (!this.isInstallmentAmountCompatible(Number(candidate.amount), itemAmount)) {
+                return false;
+              }
+              if (!this.isDescriptorCompatible(stmtItem.description, [plan, candidate])) {
+                return false;
+              }
+              if (
+                !this.isInstallmentDateCompatible(
+                  new Date(candidate.transactionDate),
+                  itemDate,
+                  statement.closeDate,
+                )
+              ) {
+                return false;
+              }
+              return true;
+            });
+
+            if (candidateTx) {
+              matchedPlan = plan;
+              existingInstallmentTx = candidateTx;
+              break;
+            }
+            if (!matchedPlan) matchedPlan = plan;
+          }
+
+          if (!matchedPlan) {
+            const candidateTransactions = await tx.transaction.findMany({
+              where: {
+                groupId: circleId,
+                type: 'expense',
+                cardId: statement.cardId,
+                installmentNumber: installment,
+                recurringTransactionId: { not: null },
+              },
+              include: {
+                recurringTransaction: true,
+                matchedStatementItems: { select: { id: true } },
+              },
+            });
+            const candidate = (candidateTransactions ?? []).find((txCandidate: any) => {
+              const linkedItems = txCandidate.matchedStatementItems ?? [];
+              if (linkedItems.some((linked: any) => linked.id && linked.id !== stmtItem.id)) {
+                return false;
+              }
+              const plan = txCandidate.recurringTransaction;
+              if (!plan) return false;
+              if (plan.cardId && plan.cardId !== statement.cardId) return false;
+              if (plan.totalInstallments !== totalInstallments) return false;
+              return this.matchesInstallmentCandidate(
+                stmtItem,
+                statement.cardId,
+                { ...txCandidate, recurringTransaction: plan },
+                statement.closeDate,
+              );
+            });
+            if (candidate?.recurringTransaction) {
+              matchedPlan = candidate.recurringTransaction;
+              existingInstallmentTx = candidate;
+            }
+          }
+
+          if (matchedPlan) {
+            const existingCurrent = matchedPlan.currentInstallment ?? 0;
+            const newCurrent = Math.max(existingCurrent, installment);
             const isComplete = newCurrent >= totalInstallments;
-
-            let nextDate: Date | null = null;
-            if (!isComplete) {
-              nextDate = new Date(itemDate);
+            const existingNextDate = matchedPlan.nextExecutionDate
+              ? new Date(matchedPlan.nextExecutionDate)
+              : null;
+            let nextDate: Date | null = existingNextDate;
+            if (isComplete) {
+              nextDate = null;
+            } else if (existingCurrent < installment || !nextDate) {
+              const baseDate = existingInstallmentTx
+                ? new Date(existingInstallmentTx.transactionDate)
+                : itemDate;
+              nextDate = new Date(baseDate);
               nextDate.setMonth(nextDate.getMonth() + 1);
             }
 
-            recurringTx = await tx.recurringTransaction.update({
-              where: { id: recurringTx.id },
+            const existingLastDate = matchedPlan.lastExecutionDate
+              ? new Date(matchedPlan.lastExecutionDate)
+              : null;
+            const candidateLastDate = existingInstallmentTx
+              ? new Date(existingInstallmentTx.transactionDate)
+              : itemDate;
+            const lastExecutionDate =
+              existingLastDate && existingLastDate.getTime() > candidateLastDate.getTime()
+                ? existingLastDate
+                : candidateLastDate;
+
+            const updatedPlan = await tx.recurringTransaction.update({
+              where: { id: matchedPlan.id },
               data: {
                 currentInstallment: newCurrent,
-                lastExecutionDate: itemDate,
+                lastExecutionDate,
                 nextExecutionDate: nextDate,
                 isActive: !isComplete,
               },
             });
+            recurringTransactionId = updatedPlan?.id ?? matchedPlan.id;
           } else {
-            const isComplete = installmentNumber >= totalInstallments;
+            const isComplete = installment >= totalInstallments;
             let nextDate: Date | null = null;
             if (!isComplete) {
               nextDate = new Date(itemDate);
               nextDate.setMonth(nextDate.getMonth() + 1);
             }
 
-            recurringTx = await tx.recurringTransaction.create({
+            const createdPlan = await tx.recurringTransaction.create({
               data: {
                 groupId: circleId,
                 userId,
@@ -640,13 +913,40 @@ export class StatementService {
                 nextExecutionDate: nextDate,
                 isActive: !isComplete,
                 totalInstallments,
-                currentInstallment: installmentNumber,
+                currentInstallment: installment,
                 originalAmount: itemAmount * totalInstallments,
               },
             });
+            recurringTransactionId = createdPlan.id;
           }
 
-          recurringTransactionId = recurringTx.id;
+          if (existingInstallmentTx) {
+            reconciledExistingExpense = existingInstallmentTx;
+          }
+        }
+
+        if (reconciledExistingExpense) {
+          await tx.transaction.update({
+            where: { id: reconciledExistingExpense.id },
+            data: {
+              confirmationStatus: 'confirmed',
+              ...(acceptItem.categoryId ? { categoryId: acceptItem.categoryId } : {}),
+            },
+          });
+
+          await tx.statementItem.update({
+            where: { id: stmtItem.id },
+            data: { matchedTransactionId: reconciledExistingExpense.id },
+          });
+
+          reconciledExpenseIds.push(reconciledExistingExpense.id);
+          if (acceptItem.categoryId) {
+            learnedRules.push({
+              categoryId: acceptItem.categoryId,
+              description: stmtItem.description,
+            });
+          }
+          continue;
         }
 
         const expense = await tx.transaction.create({
@@ -713,7 +1013,11 @@ export class StatementService {
       this.logger.warn(`Anomaly detection failed after statement accept: ${err.message}`);
     }
 
-    return { createdExpenseIds, count: createdExpenseIds.length };
+    return {
+      createdExpenseIds,
+      reconciledExpenseIds,
+      count: createdExpenseIds.length + reconciledExpenseIds.length,
+    };
   }
 
   async reportFraud(
