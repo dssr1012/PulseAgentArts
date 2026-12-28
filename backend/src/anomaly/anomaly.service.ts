@@ -2,11 +2,14 @@ import { Injectable, NotFoundException, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../common/prisma.service';
+import {
+  areTextsSimilar,
+  normalizeDuplicateText,
+} from '../common/duplicate-text.util';
 import { AssociateDto, IrregularQueryDto, ResolveDuplicateDto } from './dto/anomaly.dto';
 
 const DUPLICATE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const DUPLICATE_AMOUNT_TOLERANCE = 0.01;
-const DUPLICATE_TEXT_SIMILARITY = 0.8;
 
 @Injectable()
 export class AnomalyService {
@@ -300,34 +303,13 @@ export class AnomalyService {
   }
 
   private duplicateText(expense: any): string {
-    return this.normalizeDuplicateText(
+    return normalizeDuplicateText(
       `${expense.merchantName ?? ''} ${expense.description ?? ''}`,
     );
   }
 
-  private normalizeDuplicateText(value: string): string {
-    return value
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase()
-      .replace(/\d+(?:[.,]\d+)*/g, ' ')
-      .replace(/[^a-z\s]/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-  }
-
   private areTextsSimilar(first: string, second: string): boolean {
-    if (!first || !second) return false;
-    if (first === second) return true;
-
-    const firstTokens = new Set(first.split(' '));
-    const secondTokens = new Set(second.split(' '));
-    let intersection = 0;
-    for (const token of firstTokens) {
-      if (secondTokens.has(token)) intersection += 1;
-    }
-    const union = firstTokens.size + secondTokens.size - intersection;
-    return union > 0 && intersection / union >= DUPLICATE_TEXT_SIMILARITY;
+    return areTextsSimilar(first, second);
   }
 
   private async createPossibleDuplicateAlert(circleId: string, first: any, second: any) {

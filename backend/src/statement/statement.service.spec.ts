@@ -103,7 +103,14 @@ describe('StatementService', () => {
             },
             transaction: {
               create: jest.fn(),
+              update: jest.fn(),
               findMany: jest.fn().mockResolvedValue([]),
+            },
+            recurringTransaction: {
+              findFirst: jest.fn(),
+              findMany: jest.fn().mockResolvedValue([]),
+              create: jest.fn(),
+              update: jest.fn(),
             },
             $transaction: jest.fn((cb) => cb(prisma)),
           },
@@ -424,6 +431,290 @@ describe('StatementService', () => {
       expect(categorySuggestion.suggestCategories).toHaveBeenCalledWith(
         'circle-1',
         [{ description: 'MERPAGO*EBANXSA', merchantName: 'MERPAGO*EBANXSA' }],
+      );
+    });
+  });
+
+  // ─── Installment Reconciliation Regression (UAT 2673) ─────────────
+
+  describe('installment reconciliation regression', () => {
+    const CARD_ID = '7e0d3f39-7bde-4fff-a0b5-16532009e2c5';
+    const PLAN_ID = '61222f13';
+    const CUOTA_1_ID = 'd11227a5';
+    const CUOTA_2_ID = 'c54ad646';
+    const CUOTA_3_ID = '5656ccf4';
+    const STATEMENT_ITEM_ID = 'stmt-item-cuota-2';
+
+    const plan = {
+      id: PLAN_ID,
+      groupId: 'circle-1',
+      userId: 'user-1',
+      type: 'expense',
+      description: 'Compra en cuotas',
+      merchantName: 'MERPAGO*FERRETERIAFRE',
+      amount: 121333.34,
+      currency: 'ARS',
+      categoryId: 'cat-1',
+      paymentMethod: 'card',
+      cardId: CARD_ID,
+      frequency: 'monthly',
+      interval: 1,
+      dayOfMonth: 26,
+      startDate: new Date('2026-10-26'),
+      lastExecutionDate: new Date('2026-11-26'),
+      nextExecutionDate: new Date('2026-12-26'),
+      isActive: true,
+      totalInstallments: 3,
+      currentInstallment: 2,
+      originalAmount: 364000.02,
+    };
+
+    const cuota1 = {
+      id: CUOTA_1_ID,
+      groupId: 'circle-1',
+      type: 'expense',
+      amount: 121333.34,
+      currency: 'ARS',
+      description: 'Compra en cuotas',
+      merchantName: 'MERPAGO*FERRETERIAFRE',
+      source: 'statement',
+      confirmationStatus: 'confirmed',
+      transactionDate: new Date('2026-10-26'),
+      paymentMethod: 'card',
+      cardId: CARD_ID,
+      installmentNumber: 1,
+      recurringTransactionId: PLAN_ID,
+      recurringTransaction: { id: PLAN_ID, totalInstallments: 3 },
+    };
+
+    const cuota2 = {
+      id: CUOTA_2_ID,
+      groupId: 'circle-1',
+      type: 'expense',
+      amount: 121333.34,
+      currency: 'ARS',
+      description: 'Compra en cuotas',
+      merchantName: 'MERPAGO*FERRETERIAFRE',
+      source: 'recurring',
+      confirmationStatus: 'pending_confirmation',
+      transactionDate: new Date('2026-11-26'),
+      paymentMethod: 'card',
+      cardId: CARD_ID,
+      installmentNumber: 2,
+      recurringTransactionId: PLAN_ID,
+      recurringTransaction: { id: PLAN_ID, totalInstallments: 3 },
+      matchedStatementItems: [],
+    };
+
+    const cuota3 = {
+      id: CUOTA_3_ID,
+      groupId: 'circle-1',
+      type: 'expense',
+      amount: 121333.34,
+      currency: 'ARS',
+      description: 'Compra en cuotas',
+      merchantName: 'MERPAGO*FERRETERIAFRE',
+      source: 'recurring',
+      confirmationStatus: 'pending_confirmation',
+      transactionDate: new Date('2026-12-26'),
+      paymentMethod: 'card',
+      cardId: CARD_ID,
+      installmentNumber: 3,
+      recurringTransactionId: PLAN_ID,
+      recurringTransaction: { id: PLAN_ID, totalInstallments: 3 },
+      matchedStatementItems: [],
+    };
+
+    const statementItem = {
+      id: STATEMENT_ITEM_ID,
+      statementId: 'preview-uat-2',
+      date: new Date('2026-10-26'),
+      description: '572025* MERPAGO*FERRETERIAFR Cuota 02/03',
+      amount: 121333.33,
+      currency: 'ARS',
+      installmentNumber: 2,
+      totalInstallments: 3,
+      matchedTransactionId: null,
+    };
+
+    const statement = {
+      id: 'preview-uat-2',
+      cardId: CARD_ID,
+      closeDate: new Date('2026-12-23'),
+      dueDate: new Date('2027-01-05'),
+      totalAmount: 121333.33,
+      minPayment: 12133.33,
+      currency: 'ARS',
+      isConfirmed: false,
+      filePath: null,
+      card: {
+        id: CARD_ID,
+        groupId: 'circle-1',
+        lastFourDigits: '2673',
+        bankName: 'Supervielle',
+        financingRate: null,
+      },
+      items: [statementItem],
+    };
+
+    it('marks the pending installment 02/03 as matched to the existing cuota on preview', async () => {
+      const otherCardCuota = {
+        ...cuota2,
+        id: 'other-card-cuota',
+        cardId: 'another-card-id',
+      };
+      (prisma.cardStatement.findUnique as jest.Mock).mockResolvedValue(statement);
+      (prisma.statementItem.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([
+        cuota1,
+        otherCardCuota,
+        cuota2,
+        cuota3,
+      ]);
+
+      const result = await service.reconcileStatement('preview-uat-2', 'circle-1');
+
+      expect(result.items).toHaveLength(1);
+      expect(result.items[0].matched).toBe(true);
+      expect(result.items[0].matchedExpense).toEqual(
+        expect.objectContaining({
+          id: CUOTA_2_ID,
+          source: 'recurring',
+          paymentMethod: 'card',
+        }),
+      );
+      expect(result.summary).toEqual({ total: 1, matched: 1, unmatched: 0 });
+    });
+
+    it('does not match an installment from a different card', async () => {
+      const otherCardCuota = {
+        ...cuota2,
+        id: 'other-card-cuota',
+        cardId: 'another-card-id',
+      };
+      (prisma.cardStatement.findUnique as jest.Mock).mockResolvedValue(statement);
+      (prisma.statementItem.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([
+        cuota1,
+        otherCardCuota,
+        cuota3,
+      ]);
+
+      const result = await service.reconcileStatement('preview-uat-2', 'circle-1');
+
+      expect(result.items[0].matched).toBe(false);
+      expect(result.items[0].matchedExpense).toBeNull();
+    });
+
+    it('reuses the existing plan and reconciles cuota 2 instead of creating duplicate expenses or plans', async () => {
+      (prisma.cardStatement.findUnique as jest.Mock).mockResolvedValue(statement);
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue({ id: 'cat-1', isDefault: true });
+      (prisma.recurringTransaction.findMany as jest.Mock).mockResolvedValue([plan]);
+      (prisma.transaction.findMany as jest.Mock).mockImplementation(async (args: any) => {
+        if (args?.include?.recurringTransaction) {
+          return [{ ...cuota2, recurringTransaction: plan }];
+        }
+        return [cuota2];
+      });
+      (prisma.recurringTransaction.update as jest.Mock).mockResolvedValue({
+        ...plan,
+        currentInstallment: 2,
+        nextExecutionDate: new Date('2026-12-26'),
+      });
+      (prisma.transaction.update as jest.Mock).mockResolvedValue({ ...cuota2, confirmationStatus: 'confirmed' });
+      (prisma.statementItem.update as jest.Mock).mockResolvedValue({});
+      (prisma.cardStatement.update as jest.Mock).mockResolvedValue({ ...statement, isConfirmed: true });
+
+      const result = await service.acceptItems('preview-uat-2', 'user-1', 'circle-1', {
+        items: [{ statementItemId: STATEMENT_ITEM_ID }],
+      });
+
+      expect(prisma.recurringTransaction.create).not.toHaveBeenCalled();
+      expect(prisma.transaction.create).not.toHaveBeenCalled();
+      expect(prisma.recurringTransaction.update).toHaveBeenCalledWith({
+        where: { id: PLAN_ID },
+        data: expect.objectContaining({
+          currentInstallment: 2,
+          nextExecutionDate: new Date('2026-12-26'),
+          isActive: true,
+        }),
+      });
+      expect(prisma.transaction.update).toHaveBeenCalledWith({
+        where: { id: CUOTA_2_ID },
+        data: expect.objectContaining({ confirmationStatus: 'confirmed' }),
+      });
+      expect(prisma.statementItem.update).toHaveBeenCalledWith({
+        where: { id: STATEMENT_ITEM_ID },
+        data: { matchedTransactionId: CUOTA_2_ID },
+      });
+      expect(result.createdExpenseIds).toEqual([]);
+      expect(result.reconciledExpenseIds).toEqual([CUOTA_2_ID]);
+      expect(result.count).toBe(1);
+    });
+
+    it('does not reactivate or schedule an extra installment when the plan already generated cuota 3', async () => {
+      const completedPlan = {
+        ...plan,
+        currentInstallment: 3,
+        nextExecutionDate: null,
+        isActive: false,
+        lastExecutionDate: new Date('2026-12-26'),
+      };
+      (prisma.cardStatement.findUnique as jest.Mock).mockResolvedValue(statement);
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue({ id: 'cat-1', isDefault: true });
+      (prisma.recurringTransaction.findMany as jest.Mock).mockResolvedValue([completedPlan]);
+      (prisma.transaction.findMany as jest.Mock).mockResolvedValue([cuota2]);
+      (prisma.recurringTransaction.update as jest.Mock).mockResolvedValue(completedPlan);
+      (prisma.transaction.update as jest.Mock).mockResolvedValue({ ...cuota2, confirmationStatus: 'confirmed' });
+      (prisma.statementItem.update as jest.Mock).mockResolvedValue({});
+      (prisma.cardStatement.update as jest.Mock).mockResolvedValue({ ...statement, isConfirmed: true });
+
+      await service.acceptItems('preview-uat-2', 'user-1', 'circle-1', {
+        items: [{ statementItemId: STATEMENT_ITEM_ID }],
+      });
+
+      expect(prisma.recurringTransaction.create).not.toHaveBeenCalled();
+      expect(prisma.transaction.create).not.toHaveBeenCalled();
+      expect(prisma.recurringTransaction.update).toHaveBeenCalledWith({
+        where: { id: PLAN_ID },
+        data: expect.objectContaining({
+          currentInstallment: 3,
+          nextExecutionDate: null,
+          isActive: false,
+        }),
+      });
+    });
+
+    it('is idempotent when the statement item is already reconciled with the existing cuota', async () => {
+      const alreadyReconciledStatement = {
+        ...statement,
+        items: [
+          {
+            ...statementItem,
+            matchedTransactionId: CUOTA_2_ID,
+          },
+        ],
+      };
+      (prisma.cardStatement.findUnique as jest.Mock).mockResolvedValue(alreadyReconciledStatement);
+      (prisma.category.findFirst as jest.Mock).mockResolvedValue({ id: 'cat-1', isDefault: true });
+      (prisma.cardStatement.update as jest.Mock).mockResolvedValue({
+        ...alreadyReconciledStatement,
+        isConfirmed: true,
+      });
+
+      const result = await service.acceptItems('preview-uat-2', 'user-1', 'circle-1', {
+        items: [{ statementItemId: STATEMENT_ITEM_ID }],
+      });
+
+      expect(prisma.transaction.create).not.toHaveBeenCalled();
+      expect(prisma.transaction.update).not.toHaveBeenCalled();
+      expect(prisma.recurringTransaction.create).not.toHaveBeenCalled();
+      expect(prisma.recurringTransaction.update).not.toHaveBeenCalled();
+      expect(prisma.statementItem.update).not.toHaveBeenCalled();
+      expect(result.createdExpenseIds).toEqual([]);
+      expect(result.reconciledExpenseIds).toEqual([]);
+      expect(prisma.cardStatement.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { isConfirmed: true } }),
       );
     });
   });
